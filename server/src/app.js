@@ -7,6 +7,7 @@ import mongoose from 'mongoose';
 import multer from 'multer';
 import { google } from 'googleapis';
 import { Readable } from 'node:stream';
+import { randomInt } from 'node:crypto';
 import Transaction from './models/Transaction.js';
 import User from './models/User.js';
 import Counter from './models/Counter.js';
@@ -310,6 +311,10 @@ app.post('/api/transactions', requireAuth, async (req, res) => {
     }
     const { firstName: sellerFirstName, lastName: sellerLastName } = splitSellerName(req.body.seller);
     const contacts = { ...(req.body.contacts || {}) };
+    if (!contacts.buyer_tenant || !contacts.buyer_tenant.length) {
+      const buyerName = splitSellerName(buyer);
+      contacts.buyer_tenant = [{ firstName: buyerName.firstName, lastName: buyerName.lastName }];
+    }
     if (!contacts.seller_landlord || !contacts.seller_landlord.length) {
       if (sellerFirstName || sellerLastName || req.body.email) {
         contacts.seller_landlord = [{
@@ -339,6 +344,7 @@ app.post('/api/transactions', requireAuth, async (req, res) => {
       sellerFirstName: req.body.sellerFirstName || sellerFirstName,
       sellerLastName: req.body.sellerLastName || sellerLastName,
       contacts,
+      invoices: [],
       dealNumber: await nextDealNumber(req.user),
       createdBy: req.user._id,
       assignedAgent
@@ -401,12 +407,43 @@ app.delete('/api/transactions/:id', requireAuth, async (req, res) => {
   catch (error) { const status = error.name === 'CastError' ? 404 : 500; res.status(status).json({ message: status === 404 ? 'Transaction not found' : 'Could not delete transaction' }); }
 });
 
+app.post('/api/transactions/:id/invoice-number', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    if (!await Transaction.exists(ownerFilter(req, req.params.id))) return res.status(404).json({ message: 'Transaction not found' });
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const number = `AX-00${String(randomInt(0, 1000000000)).padStart(9, '0')}`;
+      try {
+        await Counter.create({ _id: `invoice-reservation:${number}`, userId: req.user._id, transactionId: req.params.id });
+        if (await Transaction.exists({ 'invoices.invoiceNumber': number })) continue;
+        return res.json({ invoiceNumber: number });
+      } catch (error) { if (error.code !== 11000) throw error; }
+    }
+    res.status(503).json({ message: 'Could not reserve an invoice number' });
+  } catch (error) { res.status(500).json({ message: 'Could not reserve an invoice number' }); }
+});
+
 for (const section of ['contacts', 'commission', 'receipts', 'invoices']) {
   app.put(`/api/transactions/:id/${section}`, requireAuth, async (req, res) => {
     try {
       if (['receipts', 'invoices'].includes(section) && req.user.role !== 'admin') return res.status(403).json({ message: 'Only administrators can manage receipts and invoices' });
       const isArraySection = ['receipts', 'invoices'].includes(section);
       let value = isArraySection ? (Array.isArray(req.body[section]) ? req.body[section] : []) : (req.body[section] || {});
+      if (section === 'invoices') {
+        const existing = await Transaction.findOne(ownerFilter(req, req.params.id)).select('invoices').lean();
+        if (!existing) return res.status(404).json({ message: 'Transaction not found' });
+        const previous = new Map((existing.invoices || []).map(invoice => [String(invoice.id), invoice]));
+        for (const invoice of value) {
+          const saved = previous.get(String(invoice.id));
+          if (saved) {
+            invoice.invoiceNumber = saved.invoiceNumber;
+          } else {
+            const number = String(invoice.invoiceNumber || '');
+            if (!/^AX-00\d{9}$/.test(number)) return res.status(400).json({ message: 'A valid reserved invoice number is required' });
+            const reservation = await Counter.findOneAndUpdate({ _id: `invoice-reservation:${number}`, userId: req.user._id, transactionId: req.params.id, claimed: false }, { $set: { claimed: true } });
+            if (!reservation) return res.status(409).json({ message: 'Invoice number is invalid or already used. Please refresh the invoice form.' });
+          }
+        }
+      }
       if (section === 'commission' && req.user.role !== 'admin') {
         const existing = await Transaction.findOne(ownerFilter(req, req.params.id)).select('commission').lean();
         if (!existing) return res.status(404).json({ message: 'Transaction not found' });

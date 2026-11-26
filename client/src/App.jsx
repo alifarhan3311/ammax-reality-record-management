@@ -69,18 +69,18 @@ const fields = [
   ['address', 'Address', 'textarea', '32 Kirkpatrick St, Kirkland Lake, ON P2N 2H1'],
   ['buyerAgent', 'Buyer Agent', 'text', 'Syed Naqvi'],
   ['sellerAgent', 'Seller Agent', 'text', 'Linda Belanger'],
-  ['closeOfDeal', 'Close of Deal', 'date'],
-  ['salePrice', 'Sale Price', 'number', '133000'],
-  ['buyer', 'Buyer', 'text', 'Muhammad Akbar Khan'],
-  ['acceptanceDate', 'Acceptance Date', 'date'],
-  ['dealNumber', 'Deal Number', 'text', '0'],
-  ['email', 'Email', 'email', 'client@example.com'],
   ['coBuyerAgent', 'Co Agent', 'select', ['Seller', 'Buyer']],
+  ['buyer', 'Buyer', 'text', 'Muhammad Akbar Khan'],
   ['seller', 'Seller', 'text', 'Linda Marie Helene Belanger'],
-  ['type', 'Type', 'select', ['Purchase', 'Sale', 'Lease']],
-  ['checklistType', 'Checklist Type', 'select', ['Buyer Side Sale', 'Seller Side Sale', 'Rental']],
+  ['email', 'Email', 'email', 'client@example.com'],
+  ['acceptanceDate', 'Acceptance Date', 'date'],
+  ['closeOfDeal', 'Close of Deal', 'date'],
+  ['subjectRemovalDate', 'Condition Removal Date', 'date'],
+  ['dealNumber', 'Deal Number', 'text', '0'],
+  ['salePrice', 'Sale Price', 'number', '133000'],
   ['office', 'Office', 'text', 'Brampton'],
-  ['subjectRemovalDate', 'Condition Removal Date', 'date']
+  ['type', 'Type', 'select', ['Purchase', 'Sale', 'Lease']],
+  ['checklistType', 'Checklist Type', 'select', ['Buyer Side Sale', 'Seller Side Sale', 'Rental']]
 ];
 
 async function readApiResponse(response) {
@@ -176,11 +176,7 @@ function CoAgentMultiSelect({ value = '', onChange, agents = [], disabled = fals
         .map(s => s.trim())
         .filter(Boolean);
 
-  const optionList = [
-    ...agents.map(a => (typeof a === 'object' ? a.name : a) || '').filter(Boolean),
-    'Seller',
-    'Buyer'
-  ];
+  const optionList = agents.map(a => (typeof a === 'object' ? a.name : a) || '').filter(Boolean);
   const uniqueOptions = Array.from(new Set(optionList.map(o => String(o).trim()).filter(Boolean)));
 
   useEffect(() => {
@@ -944,8 +940,8 @@ function CommissionForm({ transaction, onUpdated, user, readOnly = false }) {
 
 const checklistDocuments = [
   ['Agreement of Purchase', 'Incomplete'], ['Confirmation of Co-op', 'Incomplete'], ['Buyer Representation', 'Completed'],
-  ['Fintrac ID', 'Required'], ['Copy of Deposit/Receipt', 'Incomplete'], ['Bank Confirmation', 'Required'],
-  ['Receipt of Funds (Fintrac)', 'Required'], ['Waivers', 'Incomplete'], ['Amendment', 'If Applicable'],
+  ['Photo Id', 'Required'], ['Copy of Deposit/Receipt', 'Incomplete'], ['Bank Confirmation', 'Required'],
+  ['Fintrac (Form 630 and 635)', 'Required'], ['Waivers', 'Incomplete'], ['Amendment', 'If Applicable'],
   ['Other', 'If Applicable'], ['Confirmation of Closing', 'Required'], ['MLS Printout', 'If Applicable'],
   ['Signed Trades (Admin Use Only)', 'Required'], ['Mutual Release', 'If Applicable'], ['Registrant Disclosure', 'If Applicable'],
   ['RECO', 'Required'], ['Listing Agreement', 'Required'], ['MLS Data', 'Required'], ['RECO', 'Required'],
@@ -1334,16 +1330,21 @@ function InvoiceDocument({ invoice, transaction }) {
 }
 
 function ReceiptsTab({ transaction, onUpdated, user, onPreview, onPrint, readOnly = false }) {
+  const currentLocalDateTime = () => {
+    const now = new Date();
+    const pad = value => String(value).padStart(2, '0');
+    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  };
   const getInitialForm = () => ({
     id: '',
-    dateTime: '',
-    branch: '',
+    dateTime: currentLocalDateTime(),
+    branch: transaction.office || '',
     itemReceived: '',
     from: '',
     amount: '',
     payableTo: '',
-    regarding: '',
-    agentName: '',
+    regarding: transaction.address || '',
+    agentName: transaction.buyerAgent || transaction.agent || '',
     receivedBy: ''
   });
 
@@ -1706,21 +1707,21 @@ function InvoicesTab({ transaction, onUpdated, user, onPreview, onPrint, readOnl
     id: '',
     invoiceNumber: '',
     dateIssued: '',
-    closingDate: '',
-    agreementDate: '',
+    closingDate: transaction.closeOfDeal || '',
+    agreementDate: transaction.acceptanceDate || '',
     billedToName: '',
     billedToAddress: '',
     billedToTel: '',
     billedToEmail: '',
-    propertyAddress: '',
-    clientNames: '',
+    propertyAddress: transaction.address || '',
+    clientNames: [transaction.buyer, transaction.seller].filter(Boolean).join(', '),
     descriptionTitle: '',
-    descriptionAddress: '',
+    descriptionAddress: transaction.address || '',
     descriptionNote: '',
     qty: '',
     rate: '',
     amount: '',
-    hstPercent: '',
+    hstPercent: '13',
     taxNumber: '',
     bankName: '',
     bankAddress: '',
@@ -1736,6 +1737,16 @@ function InvoicesTab({ transaction, onUpdated, user, onPreview, onPrint, readOnl
   const [editId, setEditId] = useState('');
   const [saving, setSaving] = useState(false);
   const [alert, setAlert] = useState(null);
+
+  const reserveInvoiceNumber = async () => {
+    try {
+      const response = await fetch(`/api/transactions/${transaction._id}/invoice-number`, { method: 'POST' });
+      const result = await readApiResponse(response);
+      if (!response.ok) throw new Error(result.message || 'Could not generate invoice number');
+      setForm(current => ({ ...current, invoiceNumber: result.invoiceNumber }));
+    } catch (error) { setAlert({ type: 'error', text: error.message }); }
+  };
+  useEffect(() => { if (!readOnly) reserveInvoiceNumber(); }, [transaction._id, readOnly]);
 
   const invoicesList = Array.isArray(transaction.invoices) ? transaction.invoices : [];
 
@@ -1758,16 +1769,17 @@ function InvoicesTab({ transaction, onUpdated, user, onPreview, onPrint, readOnl
     setForm(getInitialForm());
     setEditId('');
     setAlert(null);
+    reserveInvoiceNumber();
   };
 
   const save = async (e) => {
     e.preventDefault();
     if (readOnly) return;
     setAlert(null);
+    if (!editId && !form.invoiceNumber) { setAlert({ type: 'error', text: 'Invoice number is not ready. Please reset the form and try again.' }); return; }
 
     // Validate required fields
     const missing = [];
-    if (!form.invoiceNumber?.trim()) missing.push('Invoice No.');
     if (!form.dateIssued?.trim()) missing.push('Date Issued');
     if (!form.billedToName?.trim()) missing.push('Billed To (Name)');
     if (!form.propertyAddress?.trim()) missing.push('Property Address');
@@ -1808,6 +1820,7 @@ function InvoicesTab({ transaction, onUpdated, user, onPreview, onPrint, readOnl
       onUpdated(result);
       setForm(getInitialForm());
       setEditId('');
+      reserveInvoiceNumber();
       setAlert({
         type: 'success',
         text: editId ? 'Invoice updated successfully!' : 'Invoice generated and saved to records successfully!'
@@ -1873,13 +1886,12 @@ function InvoicesTab({ transaction, onUpdated, user, onPreview, onPrint, readOnl
           <div className="records-subheading">Invoice &amp; Dates</div>
           <div className="records-form-grid">
             <label>
-              <span>Invoice No. <b>*</b></span>
+              <span>Invoice No.</span>
               <input
                 type="text"
                 value={form.invoiceNumber}
-                onChange={e => update('invoiceNumber', e.target.value)}
-                placeholder="e.g. 0002"
-                required
+                placeholder="Assigned automatically when saved"
+                readOnly
               />
             </label>
 
@@ -2429,6 +2441,22 @@ function TransactionDetail({ user, onLogout }) {
   </>;
 }
 
+function AgentNameInput({ name, value, onChange, agents, placeholder, required }) {
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const names = [...new Set(agents.map(agent => agent.name).filter(Boolean))].filter(item => item.toLowerCase().includes(value.toLowerCase()));
+  const choose = selected => { onChange({ target: { name, value: selected } }); setOpen(false); };
+  return <div className="agent-name-picker" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false); }}>
+    <div className="agent-name-input"><input name={name} value={value} placeholder={placeholder} required={required} autoComplete="off" role="combobox" aria-expanded={open} aria-controls={`${name}-options`} onFocus={() => setOpen(true)} onChange={event => { onChange(event); setActive(0); setOpen(true); }} onKeyDown={event => {
+      if (event.key === 'Escape') setOpen(false);
+      if (event.key === 'ArrowDown' && names.length) { event.preventDefault(); setOpen(true); setActive(current => Math.min(current + 1, names.length - 1)); }
+      if (event.key === 'ArrowUp' && names.length) { event.preventDefault(); setActive(current => Math.max(current - 1, 0)); }
+      if (event.key === 'Enter' && open && names[active]) { event.preventDefault(); choose(names[active]); }
+    }} /><button type="button" className="agent-name-toggle" aria-label="Show agents" onClick={() => setOpen(current => !current)}><ChevronDown size={16} /></button></div>
+    {open && <div className="agent-name-options" id={`${name}-options`} role="listbox">{names.length ? names.map((item, index) => <button type="button" role="option" aria-selected={index === active} key={item} onMouseDown={event => event.preventDefault()} onClick={() => choose(item)}>{item}</button>) : <p>No matching agents. You can use the name you typed.</p>}</div>}
+  </div>;
+}
+
 function TransactionModal({ onClose, onCreated, user }) {
   const [form, setForm] = useState(emptyForm);
   const [agents, setAgents] = useState([]);
@@ -2500,8 +2528,9 @@ function TransactionModal({ onClose, onCreated, user }) {
       </div>
       <form onSubmit={submit}>
         <div className="form-grid">
+          {fields.filter(([, , type]) => type === 'date').map(([name, label]) => <label key={name}><span>{label}</span><input name={name} type="date" value={form[name]} onChange={change} /></label>)}
           {user.role === 'admin' && <label><span>Assign Agent <b>*</b></span><select name="assignedAgent" value={form.assignedAgent} onChange={change} required><option value="">Select agent</option>{agents.map(agent => <option value={agent.id} key={agent.id}>{agent.name} — {agent.email}</option>)}</select></label>}
-          {fields.map(([name, label, type, options]) => {
+          {fields.filter(([, , type]) => type !== 'date').map(([name, label, type, options]) => {
             if (name === 'coBuyerAgent') {
               return (
                 <div className="coagent-form-field" key={name}>
@@ -2515,9 +2544,10 @@ function TransactionModal({ onClose, onCreated, user }) {
               );
             }
             return (
-              <label className={type === 'textarea' ? 'wide' : ''} key={name}>
+              <label className={name === 'address' && user.role !== 'admin' ? 'wide full-span-field' : type === 'textarea' ? 'wide' : ''} key={name}>
                 <span>{label}{['address', 'agent', 'buyerAgent', 'buyer', 'email'].includes(name) && <b> *</b>}</span>
-                {name === 'dealNumber' ? <input value={dealPreview || 'Assigned automatically'} readOnly />
+                {name === 'buyerAgent' || name === 'sellerAgent' ? <AgentNameInput name={name} value={form[name]} onChange={change} agents={agents} placeholder={options || ''} required={name === 'buyerAgent'} />
+                  : name === 'dealNumber' ? <input value={dealPreview || 'Assigned automatically'} readOnly />
                   : name === 'salePrice' ? <input name={name} inputMode="decimal" value={formatNumberInput(form[name])} onChange={change} placeholder={options || ''} />
                     : type === 'textarea' ? <textarea name={name} value={form[name]} onChange={change} placeholder={options} required />
                       : type === 'select' ? <select name={name} value={form[name]} onChange={change}>{options.map(o => <option key={o}>{o}</option>)}</select>
@@ -2543,6 +2573,8 @@ function TransactionsPage({ user, onLogout }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [deletingId, setDeletingId] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleteError, setDeleteError] = useState('');
   const [exporting, setExporting] = useState(false);
   const [agents, setAgents] = useState([]);
   const [selectedAgent, setSelectedAgent] = useState('');
@@ -2585,14 +2617,15 @@ function TransactionsPage({ user, onLogout }) {
 
   const deleteTransaction = async item => {
     const id = item._id || item.id;
-    if (!window.confirm(`Delete transaction "${item.address}"?\n\nThis action cannot be undone.`)) return;
+    setDeleteError('');
     setDeletingId(id);
     try {
       const response = await fetch(`/api/transactions/${id}`, { method: 'DELETE' });
       const result = await response.json();
       if (!response.ok) throw new Error(result.message || 'Could not delete transaction');
       setTransactions(current => current.filter(transaction => (transaction._id || transaction.id) !== id));
-    } catch (error) { window.alert(error.message); }
+      setDeleteTarget(null);
+    } catch (error) { setDeleteError(error.message); }
     finally { setDeletingId(''); }
   };
   const downloadExcel = async () => {
@@ -2674,10 +2707,11 @@ function TransactionsPage({ user, onLogout }) {
       </div>
       {loading ? <div className="empty"><div className="empty-icon"><CalendarDays /></div><h3>Loading transactions…</h3></div>
         : loadError ? <div className="empty"><div className="empty-icon"><X /></div><h3>Transactions could not be loaded</h3><p>{loadError}. Please check the MongoDB connection.</p></div>
-          : displayedTransactions.length ? <div className={`transaction-list ${deletingId ? 'is-deleting' : ''}`}>{displayedTransactions.map(t => <TransactionCard key={t._id || t.id} item={t} onDelete={deleteTransaction} showOwner={user.role === 'admin'} sortField={sortField} sortOrder={sortOrder} onSort={handleSort} />)}</div>
+          : displayedTransactions.length ? <div className={`transaction-list ${deletingId ? 'is-deleting' : ''}`}>{displayedTransactions.map(t => <TransactionCard key={t._id || t.id} item={t} onDelete={item => { setDeleteError(''); setDeleteTarget(item); }} showOwner={user.role === 'admin'} sortField={sortField} sortOrder={sortOrder} onSort={handleSort} />)}</div>
             : <div className="empty"><div className="empty-icon"><Building2 /></div><h3>{query || selectedAgent ? 'No matching transaction found' : 'No transaction found'}</h3><p>{query || selectedAgent ? 'Try a different search term or agent.' : 'Create your first transaction to see it listed here.'}</p>{!query && !selectedAgent && <button className="text-button" onClick={() => setOpen(true)}>Create a transaction →</button>}</div>}
     </main>
     {open && <TransactionModal user={user} onClose={() => setOpen(false)} onCreated={item => setTransactions([item, ...transactions])} />}
+    {deleteTarget && <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget && !deletingId) setDeleteTarget(null); }} onKeyDown={event => { if (event.key === 'Escape' && !deletingId) setDeleteTarget(null); }}><section className="delete-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-dialog-title" aria-describedby="delete-dialog-description"><div className="delete-dialog-icon"><Trash2 size={22} /></div><span className="eyebrow">Delete transaction</span><h2 id="delete-dialog-title">Delete this record?</h2><p id="delete-dialog-description">You are about to permanently delete this transaction. This action cannot be undone.</p><div className="delete-dialog-record"><span>Transaction</span><strong>{deleteTarget.address}</strong>{deleteTarget.dealNumber && <small>Deal {deleteTarget.dealNumber}</small>}</div>{deleteError && <p className="error" role="alert">{deleteError}</p>}<div className="delete-dialog-actions"><button type="button" className="secondary" autoFocus disabled={!!deletingId} onClick={() => setDeleteTarget(null)}>Cancel</button><button type="button" className="delete-dialog-confirm" disabled={!!deletingId} onClick={() => deleteTransaction(deleteTarget)}><Trash2 size={15}/>{deletingId ? 'Deleting…' : 'Delete transaction'}</button></div></section></div>}
   </>;
 }
 
