@@ -1715,14 +1715,14 @@ function InvoicesTab({ transaction, onUpdated, user, onPreview, onPrint, readOnl
     billedToEmail: '',
     propertyAddress: transaction.address || '',
     clientNames: [transaction.buyer, transaction.seller].filter(Boolean).join(', '),
-    descriptionTitle: '',
+    descriptionTitle: 'Real Estate Commission',
     descriptionAddress: transaction.address || '',
-    descriptionNote: '',
-    qty: '',
-    rate: '',
-    amount: '',
+    descriptionNote: transaction.address ? `Commission for ${transaction.address}` : '',
+    qty: '1',
+    rate: transaction.commission?.officeGrossCommission ?? '',
+    amount: transaction.commission?.officeGrossCommission ?? '',
     hstPercent: '13',
-    taxNumber: '',
+    taxNumber: '773580436 RT0001',
     bankName: '',
     bankAddress: '',
     institutionNo: '',
@@ -2015,16 +2015,6 @@ function InvoicesTab({ transaction, onUpdated, user, onPreview, onPrint, readOnl
             </label>
 
             <label>
-              <span>Quantity</span>
-              <input
-                type="number"
-                value={form.qty}
-                onChange={e => update('qty', e.target.value)}
-                min="1"
-              />
-            </label>
-
-            <label>
               <span>Rate ($)</span>
               <input
                 type="text"
@@ -2057,14 +2047,7 @@ function InvoicesTab({ transaction, onUpdated, user, onPreview, onPrint, readOnl
               />
             </label>
 
-            <label className="full-span">
-              <span>Tax Registration No.</span>
-              <input
-                type="text"
-                value={form.taxNumber}
-                onChange={e => update('taxNumber', e.target.value)}
-              />
-            </label>
+            <input type="hidden" name="taxNumber" value={form.taxNumber || ''} />
 
             <div className="full-span records-calc-preview">
               <div>
@@ -2079,68 +2062,15 @@ function InvoicesTab({ transaction, onUpdated, user, onPreview, onPrint, readOnl
 
           <div className="records-subheading">Payment Instructions</div>
           <div className="records-form-grid">
-            <label>
-              <span>Financial Institution</span>
-              <input
-                type="text"
-                value={form.bankName}
-                onChange={e => update('bankName', e.target.value)}
-              />
-            </label>
-
-            <label>
-              <span>Bank Address</span>
-              <input
-                type="text"
-                value={form.bankAddress}
-                onChange={e => update('bankAddress', e.target.value)}
-              />
-            </label>
-
-            <label>
-              <span>Institution No.</span>
-              <input
-                type="text"
-                value={form.institutionNo}
-                onChange={e => update('institutionNo', e.target.value)}
-              />
-            </label>
-
-            <label>
-              <span>Transit No.</span>
-              <input
-                type="text"
-                value={form.transitNo}
-                onChange={e => update('transitNo', e.target.value)}
-              />
-            </label>
-
-            <label>
-              <span>Account No.</span>
-              <input
-                type="text"
-                value={form.accountNo}
-                onChange={e => update('accountNo', e.target.value)}
-              />
-            </label>
-
-            <label>
-              <span>Cheque Payable To</span>
-              <input
-                type="text"
-                value={form.chequePayableTo}
-                onChange={e => update('chequePayableTo', e.target.value)}
-              />
-            </label>
-
-            <label className="full-span">
-              <span>EFT Confirmation Email</span>
-              <input
-                type="email"
-                value={form.eftReceiptEmail}
-                onChange={e => update('eftReceiptEmail', e.target.value)}
-              />
-            </label>
+            {[
+              ['bankName', 'Financial Institution', 'text'],
+              ['bankAddress', 'Bank Address', 'text'],
+              ['institutionNo', 'Institution No.', 'text'],
+              ['transitNo', 'Transit No.', 'text'],
+              ['accountNo', 'Account No.', 'text'],
+              ['chequePayableTo', 'Cheque Payable To', 'text'],
+              ['eftReceiptEmail', 'EFT Confirmation Email', 'email']
+            ].map(([field, label, type]) => <label key={field} className={field === 'eftReceiptEmail' ? 'full-span' : ''}><span>{label}</span><input type={type} value={form[field] || ''} onChange={event => update(field, event.target.value)} readOnly={readOnly} /></label>)}
           </div>
 
           <div className="records-form-actions">
@@ -2262,6 +2192,30 @@ function InvoicesTab({ transaction, onUpdated, user, onPreview, onPrint, readOnl
   );
 }
 
+function RentalStatementDocument({ data }) {
+  const commission = Number(data.commission) || 0;
+  const hst = Number(data.hst) || 0;
+  const total = commission + hst;
+  return <div className="rental-paper"><h1>AMMAX REALTY INC.</h1><h2>VENDOR STATEMENT</h2><div className="rental-document-fields"><p><b>Date:</b> {data.date}</p><p><b>To:</b> {data.landlord}</p><p><b>C/o:</b> {data.careOf}</p><p><b>Re:</b> {data.landlord} Lease to {data.tenant}</p><p><b>Address:</b> {data.address}</p><p><b>File:</b> {data.fileNumber}</p><p><b>Closing Date:</b> {data.closingDate}</p></div><p>Please note the closing date for this deal is {data.closingDate}. On closing the balance is due to {data.landlord}.</p><div className="rental-document-totals"><p><span>Received Deposit of:</span><b>{formatCAD(data.deposit)}</b></p><p><span>Commission one month:</span><b>{formatCAD(commission)}</b></p><p><span>H.S.T Receivable:</span><b>{formatCAD(hst)}</b></p><p><span>Total Commission:</span><b>{formatCAD(total)}</b></p><p><span>Balance due to Landlord:</span><b>{formatCAD((Number(data.deposit) || 0) - total)}</b></p></div><p>If you have any questions regarding this matter, please do not hesitate to call our office.</p><p>Sincerely,<br/>AMMAX REALTY INC BROKERAGE</p><footer>416-939-9378 &nbsp; | &nbsp; 416-822-2842 &nbsp; | &nbsp; www.ammax.ca &nbsp; | &nbsp; info@ammax.ca<br/>3001 MARKHAM RD UNIT#20, TORONTO ON M1X 1L6<br/>Better Future Starts Here!<br/>E. &amp; O.E.</footer></div>;
+}
+
+function RentalStatementForm({ transaction, onUpdated, readOnly, onPreview, onPrint }) {
+  const [form, setForm] = useState(() => ({ date: new Date().toLocaleDateString('en-CA'), landlord: transaction.seller || '', tenant: transaction.buyer || '', careOf: transaction.address || '', address: transaction.address || '', fileNumber: transaction.dealNumber || '', closingDate: transaction.closeOfDeal || '', deposit: transaction.commission?.depositAmount ?? '', commission: transaction.commission?.officeGrossCommission ?? '', hst: '', ...(transaction.rentalStatement || {}) }));
+  const [message, setMessage] = useState('');
+  const [saving, setSaving] = useState(false);
+  const update = event => setForm(current => ({ ...current, [event.target.name]: event.target.value }));
+  const total = (Number(form.commission) || 0) + (Number(form.hst) || 0);
+  const save = async event => {
+    event.preventDefault(); setSaving(true); setMessage('');
+    try {
+      const response = await fetch(`/api/transactions/${transaction._id}/rentalStatement`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rentalStatement: form }) });
+      const result = await readApiResponse(response); if (!response.ok) throw new Error(result.message || 'Could not save statement');
+      onUpdated(result); setMessage('Statement saved successfully.');
+    } catch (error) { setMessage(error.message); } finally { setSaving(false); }
+  };
+  return <form className="transaction-edit-form" onSubmit={save}><div className="section-heading"><span className="eyebrow">Vendor Statement</span><h2>Rental Statement</h2></div><div className="transaction-form-grid">{[['date','Date','date'],['landlord','Landlord / Vendor','text'],['careOf','C/o','text'],['tenant','Tenant','text'],['address','Property Address','text'],['fileNumber','File Number','text'],['closingDate','Closing Date','date'],['deposit','Received Deposit','number'],['commission','Commission One Month','number'],['hst','HST Receivable','number']].map(([name,label,type]) => <label key={name}><span>{label}</span><input name={name} type={type} step={type === 'number' ? '0.01' : undefined} value={form[name]} onChange={update} readOnly={readOnly}/></label>)}<label><span>Total Commission</span><input readOnly value={formatCAD(total)}/></label><label><span>Balance Due to Landlord</span><input readOnly value={formatCAD((Number(form.deposit) || 0) - total)}/></label></div><div className="contact-actions">{message && <p role="status">{message}</p>}<button type="button" className="secondary" onClick={() => onPreview(form)}>Preview</button><button type="button" className="secondary" onClick={() => onPrint(form)}>Print</button>{!readOnly && <button className="primary" disabled={saving}>{saving ? 'Saving…' : 'Save Statement'}</button>}</div></form>;
+}
+
 function TransactionDetail({ user, onLogout }) {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -2316,7 +2270,7 @@ function TransactionDetail({ user, onLogout }) {
     }
     return transaction[key] || '—';
   };
-  const visibleTabs = user.role === 'admin' ? ['Transaction', 'Contacts', 'Commission', 'Checklist', 'Receipt', 'Invoice'] : ['Transaction', 'Contacts', 'Commission', 'Checklist'];
+  const visibleTabs = user.role === 'admin' ? ['Transaction', 'Contacts', 'Commission', 'Checklist', 'Receipt', 'Invoice', 'Rental Statement'] : ['Transaction', 'Contacts', 'Commission', 'Checklist'];
 
   return <>
     <Header dark={dark} toggleTheme={toggleTheme} user={user} onLogout={onLogout} />
@@ -2387,7 +2341,8 @@ function TransactionDetail({ user, onLogout }) {
           : activeTab === 'Commission' ? <CommissionForm transaction={transaction} onUpdated={setTransaction} user={user} readOnly={readOnly} />
           : activeTab === 'Checklist' ? <ChecklistForm transaction={transaction} onUpdated={setTransaction} user={user} readOnly={readOnly} />
           : activeTab === 'Receipt' && user.role === 'admin' ? <ReceiptsTab transaction={transaction} onUpdated={setTransaction} user={user} readOnly={readOnly} onPreview={data => setPreviewDoc({ type: 'receipt', data })} onPrint={data => triggerPrint('receipt', data)} />
-          : activeTab === 'Invoice' && user.role === 'admin' ? <InvoicesTab transaction={transaction} onUpdated={setTransaction} user={user} readOnly={readOnly} onPreview={data => setPreviewDoc({ type: 'invoice', data })} onPrint={data => triggerPrint('invoice', data)} /> : null}
+          : activeTab === 'Invoice' && user.role === 'admin' ? <InvoicesTab transaction={transaction} onUpdated={setTransaction} user={user} readOnly={readOnly} onPreview={data => setPreviewDoc({ type: 'invoice', data })} onPrint={data => triggerPrint('invoice', data)} />
+          : activeTab === 'Rental Statement' && user.role === 'admin' ? <RentalStatementForm transaction={transaction} onUpdated={setTransaction} readOnly={readOnly} onPreview={data => setPreviewDoc({ type: 'rental', data })} onPrint={data => triggerPrint('rental', data)} /> : null}
       </section>
     </main>
 
@@ -2397,7 +2352,7 @@ function TransactionDetail({ user, onLogout }) {
         <div className="preview-modal-header">
           <h3>
             <FileText size={18} color="var(--brand-dark)" />
-            {previewDoc.type === 'receipt' ? 'Receipt Preview' : 'Invoice Preview'}
+            {previewDoc.type === 'receipt' ? 'Receipt Preview' : previewDoc.type === 'rental' ? 'Rental Statement Preview' : 'Invoice Preview'}
           </h3>
           <div className="preview-header-actions">
             <button
@@ -2421,7 +2376,7 @@ function TransactionDetail({ user, onLogout }) {
         <div className="preview-paper-sheet">
           {previewDoc.type === 'receipt' ? (
             <ReceiptDocument receipt={previewDoc.data} transaction={transaction} />
-          ) : (
+          ) : previewDoc.type === 'rental' ? <RentalStatementDocument data={previewDoc.data} /> : (
             <InvoiceDocument invoice={previewDoc.data} transaction={transaction} />
           )}
         </div>
@@ -2433,7 +2388,7 @@ function TransactionDetail({ user, onLogout }) {
       <div id="print-mount" className="print-mount">
         {printingDoc.type === 'receipt' ? (
           <ReceiptDocument receipt={printingDoc.data} transaction={transaction} />
-        ) : (
+        ) : printingDoc.type === 'rental' ? <RentalStatementDocument data={printingDoc.data} /> : (
           <InvoiceDocument invoice={printingDoc.data} transaction={transaction} />
         )}
       </div>

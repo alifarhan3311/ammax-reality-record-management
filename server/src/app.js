@@ -228,7 +228,7 @@ app.get('/api/transactions', requireAuth, async (req, res) => {
   try {
     const filter = req.user.role === 'admin' ? {} : agentOwnership(req.user._id);
     let query = Transaction.find(filter);
-    if (req.user.role !== 'admin') query = query.select('-receipts -invoices');
+    if (req.user.role !== 'admin') query = query.select('-receipts -invoices -rentalStatement');
     res.json(await query.populate('createdBy assignedAgent', 'name email role').sort({ createdAt: -1 }).lean());
   } catch (error) { res.status(500).json({ message: 'Could not load transactions', error: error.message }); }
 });
@@ -293,7 +293,7 @@ app.get('/api/transactions/next-deal-number', requireAuth, async (req, res) => {
   } catch (error) { res.status(500).json({ message: 'Could not preview deal number' }); }
 });
 app.get('/api/transactions/:id', requireAuth, async (req, res) => {
-  try { let query = Transaction.findOne(ownerFilter(req, req.params.id)); if (req.user.role !== 'admin') query = query.select('-receipts -invoices'); const record = await query.populate('createdBy assignedAgent', 'name email role').lean(); if (!record) return res.status(404).json({ message: 'Transaction not found' }); res.json(record); }
+  try { let query = Transaction.findOne(ownerFilter(req, req.params.id)); if (req.user.role !== 'admin') query = query.select('-receipts -invoices -rentalStatement'); const record = await query.populate('createdBy assignedAgent', 'name email role').lean(); if (!record) return res.status(404).json({ message: 'Transaction not found' }); res.json(record); }
   catch (error) { const status = error.name === 'CastError' ? 404 : 500; res.status(status).json({ message: status === 404 ? 'Transaction not found' : 'Could not load transaction' }); }
 });
 app.post('/api/transactions', requireAuth, async (req, res) => {
@@ -345,6 +345,7 @@ app.post('/api/transactions', requireAuth, async (req, res) => {
       sellerLastName: req.body.sellerLastName || sellerLastName,
       contacts,
       invoices: [],
+      rentalStatement: {},
       dealNumber: await nextDealNumber(req.user),
       createdBy: req.user._id,
       assignedAgent
@@ -422,10 +423,10 @@ app.post('/api/transactions/:id/invoice-number', requireAuth, requireAdmin, asyn
   } catch (error) { res.status(500).json({ message: 'Could not reserve an invoice number' }); }
 });
 
-for (const section of ['contacts', 'commission', 'receipts', 'invoices']) {
+for (const section of ['contacts', 'commission', 'receipts', 'invoices', 'rentalStatement']) {
   app.put(`/api/transactions/:id/${section}`, requireAuth, async (req, res) => {
     try {
-      if (['receipts', 'invoices'].includes(section) && req.user.role !== 'admin') return res.status(403).json({ message: 'Only administrators can manage receipts and invoices' });
+      if (['receipts', 'invoices', 'rentalStatement'].includes(section) && req.user.role !== 'admin') return res.status(403).json({ message: 'Only administrators can manage this section' });
       const isArraySection = ['receipts', 'invoices'].includes(section);
       let value = isArraySection ? (Array.isArray(req.body[section]) ? req.body[section] : []) : (req.body[section] || {});
       if (section === 'invoices') {

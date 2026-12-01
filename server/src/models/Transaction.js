@@ -17,7 +17,8 @@ const transactionSchema = new mongoose.Schema({
   commission: { type: mongoose.Schema.Types.Mixed, default: {} },
   checklist: { type: mongoose.Schema.Types.Mixed, default: [] },
   receipts: { type: mongoose.Schema.Types.Mixed, default: [] },
-  invoices: { type: mongoose.Schema.Types.Mixed, default: [] }
+  invoices: { type: mongoose.Schema.Types.Mixed, default: [] },
+  rentalStatement: { type: mongoose.Schema.Types.Mixed, default: {} }
 }, { timestamps: true });
 
 export default mongoose.model('Transaction', transactionSchema);
