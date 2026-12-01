@@ -1301,21 +1301,21 @@ function InvoiceDocument({ invoice, transaction }) {
         <div className="invoice-payment-details-box">
           <div className="invoice-payment-col">
             <div className="invoice-payment-block-title">EFT / DIRECT DEPOSIT</div>
-            <div><strong>Financial Institution:</strong> {invoice.bankName || 'RBC Royal Bank'}</div>
-            <div><strong>Address:</strong> {invoice.bankAddress || '200 Bay Street, Toronto, ON M5J 2T6'}</div>
-            <div><strong>Institution No.:</strong> {invoice.institutionNo || '003'}</div>
-            <div><strong>Transit No.:</strong> {invoice.transitNo || '00002'}</div>
-            <div><strong>Account No.:</strong> {invoice.accountNo || '1081587'}</div>
+            <div><strong>Financial Institution:</strong> RBC Royal Bank</div>
+            <div><strong>Address:</strong> 200 Bay Street, Toronto, ON M5J 2T6</div>
+            <div><strong>Institution No.:</strong> 003</div>
+            <div><strong>Transit No.:</strong> 00002</div>
+            <div><strong>Account No.:</strong> 1081587</div>
           </div>
           <div className="invoice-payment-col">
             <div className="invoice-payment-block-title">CHEQUE</div>
-            <div>Make payable to: {invoice.chequePayableTo || 'AMMAX REALTY INC., Brokerage'}</div>
+            <div>Make payable to: AMMAX REALTY INC., Brokerage</div>
 
             <div className="invoice-payment-block-title" style={{ marginTop: '10px' }}>WIRE TRANSFER</div>
-            <div>{invoice.wireFeeNote || 'Please add $17.00 to cover bank service fees.'}</div>
+            <div>Please add $17.00 to cover bank service fees.</div>
 
             <div className="invoice-payment-block-title" style={{ marginTop: '10px' }}>EFT RECEIPT</div>
-            <div>Please send confirmation to: {invoice.eftReceiptEmail || 'behomeowner@gmail.com'}</div>
+            <div>Please send confirmation to: behomeowner@gmail.com</div>
           </div>
         </div>
       </div>
@@ -2058,19 +2058,6 @@ function InvoicesTab({ transaction, onUpdated, user, onPreview, onPrint, readOnl
                 <strong>{formatCAD(balanceDue)}</strong>
               </div>
             </div>
-          </div>
-
-          <div className="records-subheading">Payment Instructions</div>
-          <div className="records-form-grid">
-            {[
-              ['bankName', 'Financial Institution', 'text'],
-              ['bankAddress', 'Bank Address', 'text'],
-              ['institutionNo', 'Institution No.', 'text'],
-              ['transitNo', 'Transit No.', 'text'],
-              ['accountNo', 'Account No.', 'text'],
-              ['chequePayableTo', 'Cheque Payable To', 'text'],
-              ['eftReceiptEmail', 'EFT Confirmation Email', 'email']
-            ].map(([field, label, type]) => <label key={field} className={field === 'eftReceiptEmail' ? 'full-span' : ''}><span>{label}</span><input type={type} value={form[field] || ''} onChange={event => update(field, event.target.value)} readOnly={readOnly} /></label>)}
           </div>
 
           <div className="records-form-actions">
