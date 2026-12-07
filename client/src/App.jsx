@@ -160,9 +160,12 @@ function TransactionCard({ item, onDelete, showOwner, sortField, sortOrder, onSo
 }
 
 const summaryFields = [
-  ['Address', 'address'], ['Buyer Agent', 'buyerAgent'], ['Seller Agent', 'sellerAgent'], ['Close of Deal', 'closeOfDeal'], ['Sale Price', 'salePrice'], ['Buyer', 'buyer'],
-  ['Acceptance Date', 'acceptanceDate'], ['Deal Number', 'dealNumber'], ['Email', 'email'], ['Co Agent', 'coBuyerAgent'], ['Seller', 'seller'],
-  ['Type', 'type'], ['Checklist Type', 'checklistType'], ['Office', 'office'], ['Condition Removal Date', 'subjectRemovalDate']
+  ['Acceptance Date', 'acceptanceDate'], ['Close of Deal', 'closeOfDeal'], ['Condition Removal Date', 'subjectRemovalDate'],
+  ['Assign Agent', 'assignedAgent'], ['Address', 'address'],
+  ['Buyer Agent', 'buyerAgent'], ['Seller Agent', 'sellerAgent'], ['Co Agent', 'coBuyerAgent'],
+  ['Buyer', 'buyer'], ['Seller', 'seller'], ['Email', 'email'],
+  ['Deal Number', 'dealNumber'], ['Sale Price', 'salePrice'], ['Office', 'office'],
+  ['Type', 'type'], ['Checklist Type', 'checklistType']
 ];
 
 function CoAgentMultiSelect({ value = '', onChange, agents = [], disabled = false }) {
@@ -2243,6 +2246,7 @@ function TransactionDetail({ user, onLogout }) {
   if (loading) return <><Header dark={dark} toggleTheme={toggleTheme} user={user} onLogout={onLogout} /><main><div className="empty standalone"><h3>Loading transaction…</h3></div></main></>;
   if (!transaction) return <><Header dark={dark} toggleTheme={toggleTheme} user={user} onLogout={onLogout} /><main><div className="empty standalone"><h3>Transaction not found</h3><button className="text-button" onClick={() => navigate('/')}>← Back to transactions</button></div></main></>;
   const valueFor = key => {
+    if (key === 'assignedAgent') return transaction.assignedAgent?.name || '—';
     if (key === 'salePrice' && transaction[key]) {
       return `$${Number(transaction[key]).toLocaleString('en-CA', { minimumFractionDigits: 2 })}`;
     }
@@ -2322,7 +2326,7 @@ function TransactionDetail({ user, onLogout }) {
             </button>
           ))}
         </div>
-        <div className="summary-grid">{summaryFields.map(([label, key]) => <div className="detail" key={key}><span>{label}</span><strong className={key === 'email' ? 'email-value' : ''}>{valueFor(key)}</strong></div>)}</div>
+        <div className={`summary-grid summary-grid-ordered ${user.role !== 'admin' ? 'summary-agent-view' : ''}`}>{summaryFields.filter(([, key]) => key !== 'assignedAgent' || user.role === 'admin').map(([label, key]) => <div className={`detail ${key === 'address' ? 'summary-address' : ''}`} key={key}><span>{label}</span><strong className={key === 'email' ? 'email-value' : ''}>{valueFor(key)}</strong></div>)}</div>
         {activeTab === 'Transaction' ? <TransactionEditForm transaction={transaction} onUpdated={setTransaction} readOnly={readOnly} onEditMode={() => setSearchParams({ edit: '1' })} />
           : activeTab === 'Contacts' ? <ContactsForm transaction={transaction} onUpdated={setTransaction} readOnly={readOnly} />
           : activeTab === 'Commission' ? <CommissionForm transaction={transaction} onUpdated={setTransaction} user={user} readOnly={readOnly} />
