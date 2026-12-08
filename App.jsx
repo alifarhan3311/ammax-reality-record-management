@@ -592,7 +592,7 @@ function TransactionEditForm({ transaction, onUpdated, readOnly = false, onEditM
           />
         </div>
         <label>
-          <span>Type (Representation) <b>*</b></span>
+          <span>deal type <b>*</b></span>
           <select disabled={readOnly} value={form.type} onChange={e => update('type', e.target.value)} required={!readOnly}>
             <option>Purchase</option><option>Sale</option><option>Lease</option>
           </select>

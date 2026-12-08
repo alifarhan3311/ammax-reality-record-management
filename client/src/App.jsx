@@ -18,7 +18,7 @@ const splitSellerName = sellerName => {
 const emptyForm = {
   address: '', agent: '', buyerAgent: '', sellerAgent: '', closeOfDeal: '', salePrice: '', buyer: '',
   acceptanceDate: '', dealNumber: '', email: '', seller: '', sellerFirstName: '', sellerLastName: '', reviewer: '',
-  type: 'Purchase', checklistType: 'Buyer Side Sale', office: '', subjectRemovalDate: '', assignedAgent: ''
+  type: 'Purchase', dealRepresentation: '', checklistType: 'Buyer Side Sale', office: '', subjectRemovalDate: '', assignedAgent: ''
 };
 const cleanNumberInput = value => String(value ?? '').replace(/[^\d.]/g, '').replace(/(\..*)\./g, '$1');
 const formatNumberInput = value => {
@@ -79,7 +79,8 @@ const fields = [
   ['dealNumber', 'Deal Number', 'text', '0'],
   ['salePrice', 'Sale Price', 'number', '133000'],
   ['office', 'Office', 'text', 'Brampton'],
-  ['type', 'Type', 'select', ['Purchase', 'Sale', 'Lease']],
+  ['type', 'Deal Type', 'select', ['Purchase', 'Sale', 'Lease']],
+  ['dealRepresentation', 'Deal (Representation)', 'select', ['Selling Side', 'Listing Side', 'Both Side']],
   ['checklistType', 'Checklist Type', 'select', ['Buyer Side Sale', 'Seller Side Sale', 'Rental']]
 ];
 
@@ -165,7 +166,7 @@ const summaryFields = [
   ['Buyer Agent', 'buyerAgent'], ['Seller Agent', 'sellerAgent'], ['Co Agent', 'coBuyerAgent'],
   ['Buyer', 'buyer'], ['Seller', 'seller'], ['Email', 'email'],
   ['Deal Number', 'dealNumber'], ['Sale Price', 'salePrice'], ['Office', 'office'],
-  ['Type', 'type'], ['Checklist Type', 'checklistType']
+  ['Deal Type', 'type'], ['Deal (Representation)', 'dealRepresentation'], ['Checklist Type', 'checklistType']
 ];
 
 function CoAgentMultiSelect({ value = '', onChange, agents = [], disabled = false }) {
@@ -362,6 +363,7 @@ function TransactionEditForm({ transaction, onUpdated, readOnly = false, onEditM
     county: transaction.county || '',
     coBuyerAgent: transaction.coBuyerAgent || (transaction.reviewer && transaction.reviewer !== 'Unassigned' ? transaction.reviewer : '') || '',
     type: transaction.type || 'Purchase',
+    dealRepresentation: transaction.dealRepresentation || '',
     salePrice: transaction.salePrice || '',
     dealNumber: transaction.dealNumber || '',
     officeLead: transaction.officeLead || '',
@@ -396,6 +398,7 @@ function TransactionEditForm({ transaction, onUpdated, readOnly = false, onEditM
       county: transaction.county || '',
       coBuyerAgent: transaction.coBuyerAgent || (transaction.reviewer && transaction.reviewer !== 'Unassigned' ? transaction.reviewer : '') || '',
       type: transaction.type || 'Purchase',
+      dealRepresentation: transaction.dealRepresentation || '',
       salePrice: transaction.salePrice || '',
       dealNumber: transaction.dealNumber || '',
       officeLead: transaction.officeLead || '',
@@ -595,9 +598,15 @@ function TransactionEditForm({ transaction, onUpdated, readOnly = false, onEditM
           />
         </div>
         <label>
-          <span>Type (Representation) <b>*</b></span>
+          <span>Deal Type <b>*</b></span>
           <select disabled={readOnly} value={form.type} onChange={e => update('type', e.target.value)} required={!readOnly}>
             <option>Purchase</option><option>Sale</option><option>Lease</option>
+          </select>
+        </label>
+        <label>
+          <span>Deal (Representation) <b>*</b></span>
+          <select disabled={readOnly} value={form.dealRepresentation} onChange={e => update('dealRepresentation', e.target.value)} required={!readOnly}>
+            <option value="">Select deal type</option><option>Selling Side</option><option>Listing Side</option><option>Both Side</option>
           </select>
         </label>
         <label>
@@ -747,6 +756,24 @@ function ContactsForm({ transaction, onUpdated, readOnly = false }) {
   } : {};
   const stored = contacts[key];
   let rawEntries = (Array.isArray(stored) ? stored : stored ? [stored] : []).map(contact => ({ ...blankContact, ...contact }));
+  const isPartyCategory = key === 'seller_landlord' || key === 'buyer_tenant';
+  const partyNames = key === 'seller_landlord'
+    ? (Array.isArray(transaction.sellerNames) && transaction.sellerNames.length ? transaction.sellerNames : String(transaction.seller || '').split(',').map(name => name.trim()).filter(Boolean))
+    : key === 'buyer_tenant'
+      ? (Array.isArray(transaction.buyerNames) && transaction.buyerNames.length ? transaction.buyerNames : String(transaction.buyer || '').split(',').map(name => name.trim()).filter(Boolean))
+      : [];
+  if (isPartyCategory) {
+    const count = Math.max(1, partyNames.length || rawEntries.length);
+    rawEntries = Array.from({ length: count }, (_, index) => {
+      const parsedName = splitSellerName(partyNames[index] || '');
+      const existing = rawEntries[index] || {};
+      return { ...blankContact, ...existing,
+        firstName: existing.firstName || parsedName.firstName,
+        lastName: existing.lastName || parsedName.lastName,
+        email: existing.email || (index === 0 && key === 'seller_landlord' ? transaction.email || '' : '')
+      };
+    });
+  }
   if (rawEntries.length === 0) {
     rawEntries = [{ ...blankContact, ...initialSeller }];
   } else if (key === 'seller_landlord' && rawEntries.length > 0) {
@@ -802,7 +829,7 @@ function ContactsForm({ transaction, onUpdated, readOnly = false }) {
     <form className="contact-form" onSubmit={save}>
       <div className="contact-form-heading"><div><span className="eyebrow">{readOnly ? `${category} (View Only)` : category}</span><h2>Contact information</h2></div>{contacts[key] && <span className="saved-badge">Saved</span>}</div>
       {entries.map((data, index) => <section className="contact-entry" key={`${key}-${index}`}>
-        <div className="contact-entry-heading"><h3>{prefix} {index + 1}</h3>{index > 0 && !readOnly && <button className="remove-contact" type="button" onClick={() => removeContact(index)}><Trash2 size={15} /> Remove</button>}</div>
+        <div className="contact-entry-heading"><h3>{prefix} {index + 1}</h3>{index > 0 && !readOnly && !isPartyCategory && <button className="remove-contact" type="button" onClick={() => removeContact(index)}><Trash2 size={15} /> Remove</button>}</div>
         {!readOnly && (
           <>
             <div className="contact-search"><span>Search Contacts</span><div className="search"><Search size={17} /><input value={searches[index] || ''} onChange={event => searchContacts(index, event.target.value)} placeholder="Search by name, email, phone or company" /></div>{(results[index] || []).length > 0 && <div className="contact-search-results">{results[index].map(result => <button type="button" key={`${result.id}-${index}`} onClick={() => selectContact(index, result)}><strong>{[result.contact.firstName, result.contact.lastName].filter(Boolean).join(' ') || result.contact.companyName || 'Unnamed contact'}</strong><span>{result.contact.email || result.contact.phone || result.transactionAddress}</span><small>{result.category.replaceAll('_', ' ')} · {result.transactionAddress}</small></button>)}</div>}</div>
@@ -823,7 +850,7 @@ function ContactsForm({ transaction, onUpdated, readOnly = false }) {
           <label className="contact-wide"><span>Notes</span><textarea value={data.notes} disabled={readOnly} readOnly={readOnly} onChange={e => update(index, 'notes', e.target.value)} /></label><label className="contact-wide"><span>Forwarding Address</span><textarea value={data.forwardingAddress} disabled={readOnly} readOnly={readOnly} onChange={e => update(index, 'forwardingAddress', e.target.value)} /></label>
         </div>
       </section>)}
-      {!readOnly && <button className="add-contact-button" type="button" onClick={addContact}>+ Add Another {prefix}</button>}
+      {!readOnly && !isPartyCategory && <button className="add-contact-button" type="button" onClick={addContact}>+ Add Another {prefix}</button>}
       {readOnly ? (
         <div className="contact-actions">
           <p style={{ color: 'var(--muted)', fontSize: '13px' }}>View only mode. Contacts cannot be edited.</p>
@@ -843,7 +870,12 @@ function CommissionForm({ transaction, onUpdated, user, readOnly = false }) {
     const savedCommission = transaction.commission || {};
     const savedSplits = Array.isArray(savedCommission.splits) ? savedCommission.splits : [];
     const coAgents = String(transaction.coBuyerAgent || '').split(',').map(s => s.trim()).filter(Boolean);
-    const agentNames = Array.from(new Set([transaction.agent, ...coAgents].filter(Boolean)));
+    const representation = transaction.dealRepresentation;
+    const agentNames = Array.from(new Set([
+      ...(!representation || representation === 'Selling Side' || representation === 'Both Side' ? [transaction.buyerAgent || transaction.agent] : []),
+      ...(representation === 'Listing Side' || representation === 'Both Side' ? [transaction.sellerAgent] : []),
+      ...coAgents
+    ].filter(Boolean)));
     const splits = agentNames.map(name => {
       const saved = savedSplits.find(split => split.name === name);
       return { name, amount: saved?.amount || '', percentage: saved?.percentage || '' };
@@ -1788,7 +1820,7 @@ function InvoicesTab({ transaction, onUpdated, user, onPreview, onPrint, readOnl
     if (!form.propertyAddress?.trim()) missing.push('Property Address');
     if (!form.clientNames?.trim()) missing.push('Clients Name(s)');
     if (!form.descriptionTitle?.trim()) missing.push('Description Title');
-    if (!form.amount || Number(form.amount) <= 0) missing.push('Amount / Subtotal');
+    if (!form.amount || Number(form.amount) <= 0) missing.push('Rate');
 
     if (missing.length > 0) {
       setAlert({
@@ -2018,7 +2050,7 @@ function InvoicesTab({ transaction, onUpdated, user, onPreview, onPrint, readOnl
             </label>
 
             <label>
-              <span>Rate ($)</span>
+              <span>Price ($)</span>
               <input
                 type="text"
                 inputMode="decimal"
@@ -2029,7 +2061,7 @@ function InvoicesTab({ transaction, onUpdated, user, onPreview, onPrint, readOnl
             </label>
 
             <label>
-              <span>Amount / Subtotal ($) <b>*</b></span>
+              <span>Rate ($) <b>*</b></span>
               <input
                 type="text"
                 inputMode="decimal"
@@ -2203,7 +2235,7 @@ function RentalStatementForm({ transaction, onUpdated, readOnly, onPreview, onPr
       onUpdated(result); setMessage('Statement saved successfully.');
     } catch (error) { setMessage(error.message); } finally { setSaving(false); }
   };
-  return <form className="transaction-edit-form" onSubmit={save}><div className="section-heading"><span className="eyebrow">Vendor Statement</span><h2>Rental Statement</h2></div><div className="transaction-form-grid">{[['date','Date','date'],['landlord','Landlord / Vendor','text'],['careOf','C/o','text'],['tenant','Tenant','text'],['address','Property Address','text'],['fileNumber','File Number','text'],['closingDate','Closing Date','date'],['deposit','Received Deposit','number'],['commission','Commission One Month','number'],['hst','HST Receivable','number']].map(([name,label,type]) => <label key={name}><span>{label}</span><input name={name} type={type} step={type === 'number' ? '0.01' : undefined} value={form[name]} onChange={update} readOnly={readOnly}/></label>)}<label><span>Total Commission</span><input readOnly value={formatCAD(total)}/></label><label><span>Balance Due to Landlord</span><input readOnly value={formatCAD((Number(form.deposit) || 0) - total)}/></label></div><div className="contact-actions">{message && <p role="status">{message}</p>}<button type="button" className="secondary" onClick={() => onPreview(form)}>Preview</button><button type="button" className="secondary" onClick={() => onPrint(form)}>Print</button>{!readOnly && <button className="primary" disabled={saving}>{saving ? 'Saving…' : 'Save Statement'}</button>}</div></form>;
+  return <form className="transaction-edit-form" onSubmit={save}><div className="section-heading"><span className="eyebrow">Vendor Statement</span><h2>Vendor Balance Statement</h2></div><div className="transaction-form-grid">{[['date','Date','date'],['landlord','Landlord / Vendor','text'],['careOf','C/o','text'],['tenant','Tenant','text'],['address','Property Address','text'],['fileNumber','File Number','text'],['closingDate','Closing Date','date'],['deposit','Received Deposit','number'],['commission','Commission One Month','number'],['hst','HST Receivable','number']].map(([name,label,type]) => <label key={name}><span>{label}</span><input name={name} type={type} step={type === 'number' ? '0.01' : undefined} value={form[name]} onChange={update} readOnly={readOnly}/></label>)}<label><span>Total Commission</span><input readOnly value={formatCAD(total)}/></label><label><span>Balance Due to Landlord</span><input readOnly value={formatCAD((Number(form.deposit) || 0) - total)}/></label></div><div className="contact-actions">{message && <p role="status">{message}</p>}<button type="button" className="secondary" onClick={() => onPreview(form)}>Preview</button><button type="button" className="secondary" onClick={() => onPrint(form)}>Print</button>{!readOnly && <button className="primary" disabled={saving}>{saving ? 'Saving…' : 'Save Statement'}</button>}</div></form>;
 }
 
 function TransactionDetail({ user, onLogout }) {
@@ -2261,7 +2293,7 @@ function TransactionDetail({ user, onLogout }) {
     }
     return transaction[key] || '—';
   };
-  const visibleTabs = user.role === 'admin' ? ['Transaction', 'Contacts', 'Commission', 'Checklist', 'Receipt', 'Invoice', 'Rental Statement'] : ['Transaction', 'Contacts', 'Commission', 'Checklist'];
+  const visibleTabs = user.role === 'admin' ? ['Transaction', 'Contacts', 'Commission', 'Checklist', 'Receipt', 'Invoice', 'Vendor Balance Statement'] : ['Transaction', 'Contacts', 'Commission', 'Checklist'];
 
   return <>
     <Header dark={dark} toggleTheme={toggleTheme} user={user} onLogout={onLogout} />
@@ -2333,7 +2365,7 @@ function TransactionDetail({ user, onLogout }) {
           : activeTab === 'Checklist' ? <ChecklistForm transaction={transaction} onUpdated={setTransaction} user={user} readOnly={readOnly} />
           : activeTab === 'Receipt' && user.role === 'admin' ? <ReceiptsTab transaction={transaction} onUpdated={setTransaction} user={user} readOnly={readOnly} onPreview={data => setPreviewDoc({ type: 'receipt', data })} onPrint={data => triggerPrint('receipt', data)} />
           : activeTab === 'Invoice' && user.role === 'admin' ? <InvoicesTab transaction={transaction} onUpdated={setTransaction} user={user} readOnly={readOnly} onPreview={data => setPreviewDoc({ type: 'invoice', data })} onPrint={data => triggerPrint('invoice', data)} />
-          : activeTab === 'Rental Statement' && user.role === 'admin' ? <RentalStatementForm transaction={transaction} onUpdated={setTransaction} readOnly={readOnly} onPreview={data => setPreviewDoc({ type: 'rental', data })} onPrint={data => triggerPrint('rental', data)} /> : null}
+          : activeTab === 'Vendor Balance Statement' && user.role === 'admin' ? <RentalStatementForm transaction={transaction} onUpdated={setTransaction} readOnly={readOnly} onPreview={data => setPreviewDoc({ type: 'rental', data })} onPrint={data => triggerPrint('rental', data)} /> : null}
       </section>
     </main>
 
@@ -2343,7 +2375,7 @@ function TransactionDetail({ user, onLogout }) {
         <div className="preview-modal-header">
           <h3>
             <FileText size={18} color="var(--brand-dark)" />
-            {previewDoc.type === 'receipt' ? 'Receipt Preview' : previewDoc.type === 'rental' ? 'Rental Statement Preview' : 'Invoice Preview'}
+            {previewDoc.type === 'receipt' ? 'Receipt Preview' : previewDoc.type === 'rental' ? 'Vendor Balance Statement Preview' : 'Invoice Preview'}
           </h3>
           <div className="preview-header-actions">
             <button
@@ -2405,6 +2437,8 @@ function AgentNameInput({ name, value, onChange, agents, placeholder, required }
 
 function TransactionModal({ onClose, onCreated, user }) {
   const [form, setForm] = useState(emptyForm);
+  const [buyerNames, setBuyerNames] = useState(['']);
+  const [sellerNames, setSellerNames] = useState(['']);
   const [agents, setAgents] = useState([]);
   const [dealPreview, setDealPreview] = useState('');
   const [saving, setSaving] = useState(false);
@@ -2440,25 +2474,36 @@ function TransactionModal({ onClose, onCreated, user }) {
     }
     setForm(current => ({ ...current, [name]: name === 'salePrice' ? cleanNumberInput(value) : value }));
   };
+  const updatePartyName = (party, index, value) => {
+    const setter = party === 'buyer' ? setBuyerNames : setSellerNames;
+    setter(current => current.map((name, nameIndex) => nameIndex === index ? value : name));
+  };
+  const resizePartyNames = (party, count) => {
+    const setter = party === 'buyer' ? setBuyerNames : setSellerNames;
+    setter(current => Array.from({ length: Math.max(1, Math.min(20, Number(count) || 1)) }, (_, index) => current[index] || ''));
+  };
   const submit = async e => {
     e.preventDefault(); setSaving(true); setError('');
     try {
-      const { firstName, lastName } = splitSellerName(form.seller);
+      const buyer = buyerNames.map(name => name.trim()).filter(Boolean).join(', ');
+      const seller = sellerNames.map(name => name.trim()).filter(Boolean).join(', ');
+      const { firstName, lastName } = splitSellerName(sellerNames.find(name => name.trim()) || '');
+      const toPartyContact = name => ({ ...blankContact, ...splitSellerName(name) });
       const payload = {
         ...form,
+        buyer,
+        seller,
+        buyerNames: buyerNames.map(name => name.trim()).filter(Boolean),
+        sellerNames: sellerNames.map(name => name.trim()).filter(Boolean),
         agent: form.buyerAgent || form.agent || '',
         buyerAgent: form.buyerAgent || form.agent || '',
         sellerAgent: form.sellerAgent || '',
-        sellerFirstName: form.sellerFirstName || firstName,
-        sellerLastName: form.sellerLastName || lastName,
+        sellerFirstName: firstName,
+        sellerLastName: lastName,
         contacts: {
           ...(form.contacts || {}),
-          seller_landlord: [{
-            ...blankContact,
-            firstName: form.sellerFirstName || firstName,
-            lastName: form.sellerLastName || lastName,
-            email: form.email || ''
-          }]
+          buyer_tenant: buyerNames.map(toPartyContact),
+          seller_landlord: sellerNames.map((name, index) => ({ ...toPartyContact(name), email: index === 0 ? form.email || '' : '' }))
         }
       };
       const response = await fetch('/api/transactions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
@@ -2489,14 +2534,24 @@ function TransactionModal({ onClose, onCreated, user }) {
                 </div>
               );
             }
+            if (name === 'buyer' || name === 'seller') {
+              const partyNames = name === 'buyer' ? buyerNames : sellerNames;
+              return <Fragment key={name}>
+                <label><span>How many {name === 'buyer' ? 'buyers' : 'sellers'}?</span><input type="number" min="1" max="20" value={partyNames.length} onChange={event => resizePartyNames(name, event.target.value)} /></label>
+                {partyNames.map((partyName, index) => <label key={`${name}-${index}`}>
+                  <span>{name === 'buyer' ? 'Buyer' : 'Seller'} {index + 1}{name === 'buyer' && index === 0 ? <b> *</b> : null}</span>
+                  <input value={partyName} onChange={event => updatePartyName(name, index, event.target.value)} placeholder={name === 'buyer' ? options : label} required={name === 'buyer' && index === 0} />
+                </label>)}
+              </Fragment>;
+            }
             return (
               <label className={name === 'address' && user.role !== 'admin' ? 'wide full-span-field' : type === 'textarea' ? 'wide' : ''} key={name}>
-                <span>{label}{['address', 'agent', 'buyerAgent', 'buyer', 'email'].includes(name) && <b> *</b>}</span>
+                <span>{label}{['address', 'agent', 'buyerAgent', 'buyer', 'email', 'dealRepresentation'].includes(name) && <b> *</b>}</span>
                 {name === 'buyerAgent' || name === 'sellerAgent' ? <AgentNameInput name={name} value={form[name]} onChange={change} agents={agents} placeholder={options || ''} required={name === 'buyerAgent'} />
                   : name === 'dealNumber' ? <input value={dealPreview || 'Assigned automatically'} readOnly />
                   : name === 'salePrice' ? <input name={name} inputMode="decimal" value={formatNumberInput(form[name])} onChange={change} placeholder={options || ''} />
                     : type === 'textarea' ? <textarea name={name} value={form[name]} onChange={change} placeholder={options} required />
-                      : type === 'select' ? <select name={name} value={form[name]} onChange={change}>{options.map(o => <option key={o}>{o}</option>)}</select>
+                      : type === 'select' ? <select name={name} value={form[name]} onChange={change} required={name === 'dealRepresentation'}>{name === 'dealRepresentation' && <option value="">Select deal type</option>}{options.map(o => <option key={o}>{o}</option>)}</select>
                         : <input name={name} type={type} value={form[name]} onChange={change} placeholder={options || ''} required={['address', 'agent', 'buyerAgent', 'buyer', 'email'].includes(name)} />}
               </label>
             );
@@ -2580,7 +2635,7 @@ function TransactionsPage({ user, onLogout }) {
       const columns = [
         ['Deal Number', 'dealNumber'], ['Deal Status', item => getDealStatus(item)], ['Address', 'address'], ['Buyer Agent', item => item.buyerAgent || item.agent || ''], ['Seller Agent', item => item.sellerAgent || ''], ['Co Agent', 'coBuyerAgent'],
         ['Buyer', 'buyer'], ['Seller', 'seller'], ['Sale Price', item => item.salePrice ? Number(item.salePrice).toLocaleString('en-CA', { minimumFractionDigits: 2 }) : ''],
-        ['Type', 'type'], ['Acceptance Date', 'acceptanceDate'], ['Close of Deal', 'closeOfDeal'], ['Subject Removal Date', 'subjectRemovalDate'],
+        ['Deal Type', 'type'], ['Deal (Representation)', 'dealRepresentation'], ['Acceptance Date', 'acceptanceDate'], ['Close of Deal', 'closeOfDeal'], ['Subject Removal Date', 'subjectRemovalDate'],
         ['Email', 'email'], ['Office', 'office'], ['Checklist Type', 'checklistType'],
         ['MLS Number', 'mlsNumber'], ['City', 'city'], ['Province', 'province'],
         ['Created By', item => item.createdBy?.name || ''], ['Created By Email', item => item.createdBy?.email || '']

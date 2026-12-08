@@ -301,6 +301,7 @@ app.post('/api/transactions', requireAuth, async (req, res) => {
   const buyerAgent = req.body.buyerAgent || req.body.agent;
   const sellerAgent = req.body.sellerAgent || '';
   if (![address, buyerAgent, buyer, email].every(value => typeof value === 'string' && value.trim())) return res.status(400).json({ message: 'Address, buyer agent, buyer and email are required' });
+  if (!['Selling Side', 'Listing Side', 'Both Side'].includes(req.body.dealRepresentation)) return res.status(400).json({ message: 'Please select a deal type representation' });
   try {
     let assignedAgent = req.user._id;
     if (req.user.role === 'admin' && !req.body.assignedAgent) return res.status(400).json({ message: 'Please select an agent for this transaction' });
@@ -369,7 +370,7 @@ app.post('/api/transactions', requireAuth, async (req, res) => {
 });
 app.put('/api/transactions/:id', requireAuth, async (req, res) => {
   try {
-    const allowed = ['address', 'agent', 'buyerAgent', 'sellerAgent', 'closeOfDeal', 'salePrice', 'buyer', 'acceptanceDate', 'dealNumber', 'email', 'seller', 'sellerFirstName', 'sellerLastName', 'reviewer', 'type', 'checklistType', 'office', 'subjectRemovalDate', 'mlsNumber', 'streetNumber', 'direction', 'streetName', 'unitNumber', 'postalCode', 'province', 'city', 'county', 'coBuyerAgent', 'officeLead', 'actualClosingDate', 'status'];
+    const allowed = ['address', 'agent', 'buyerAgent', 'sellerAgent', 'closeOfDeal', 'salePrice', 'buyer', 'acceptanceDate', 'dealNumber', 'email', 'seller', 'sellerFirstName', 'sellerLastName', 'reviewer', 'type', 'dealRepresentation', 'checklistType', 'office', 'subjectRemovalDate', 'mlsNumber', 'streetNumber', 'direction', 'streetName', 'unitNumber', 'postalCode', 'province', 'city', 'county', 'coBuyerAgent', 'officeLead', 'actualClosingDate', 'status'];
     const updates = Object.fromEntries(Object.entries(req.body).filter(([key]) => allowed.includes(key)));
     if (updates.buyerAgent !== undefined && updates.agent === undefined) {
       updates.agent = updates.buyerAgent;
