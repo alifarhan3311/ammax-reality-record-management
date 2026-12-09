@@ -79,6 +79,19 @@ const requireAuth = async (req, res, next) => {
 const requireAdmin = (req, res, next) => req.user.role === 'admin' ? next() : res.status(403).json({ message: 'Administrator access required' });
 const agentOwnership = userId => ({ $or: [{ assignedAgent: userId }, { assignedAgent: { $exists: false }, createdBy: userId }] });
 const ownerFilter = (req, id) => req.user.role === 'admin' ? { _id: id } : { _id: id, ...agentOwnership(req.user._id) };
+// Checklist rows only administrators can see, edit or upload to (Listing Document Name: Office Document, Trade Sheet, Other).
+const ADMIN_ONLY_CHECKLIST_IDS = new Set(['21', '22', '23']);
+const isAdminOnlyChecklistItem = id => ADMIN_ONLY_CHECKLIST_IDS.has(String(id));
+const forViewer = (req, record) => {
+  if (!record || req.user.role === 'admin') return record;
+  const plain = typeof record.toObject === 'function' ? record.toObject() : { ...record };
+  if (Array.isArray(plain.checklist)) plain.checklist = plain.checklist.filter(item => !isAdminOnlyChecklistItem(item?.id));
+  return plain;
+};
+const blockAdminOnlyItem = (req, res) => {
+  if (req.user.role !== 'admin' && isAdminOnlyChecklistItem(req.params.itemId)) { res.status(403).json({ message: 'Only administrators can access this document' }); return true; }
+  return false;
+};
 const writeAudit = async (req, action, details = {}) => {
   try { await AuditLog.create({ actor: req.user?._id, action, targetUser: details.targetUser, transaction: details.transaction, details: details.data || {}, ipAddress: req.ip }); }
   catch (error) { console.error('Audit log failed:', error.message); }
@@ -229,7 +242,8 @@ app.get('/api/transactions', requireAuth, async (req, res) => {
     const filter = req.user.role === 'admin' ? {} : agentOwnership(req.user._id);
     let query = Transaction.find(filter);
     if (req.user.role !== 'admin') query = query.select('-receipts -invoices -rentalStatement');
-    res.json(await query.populate('createdBy assignedAgent', 'name email role').sort({ createdAt: -1 }).lean());
+    const records = await query.populate('createdBy assignedAgent', 'name email role').sort({ createdAt: -1 }).lean();
+    res.json(records.map(record => forViewer(req, record)));
   } catch (error) { res.status(500).json({ message: 'Could not load transactions', error: error.message }); }
 });
 app.get('/api/transactions-export/excel', requireAuth, async (req, res) => {
@@ -293,7 +307,7 @@ app.get('/api/transactions/next-deal-number', requireAuth, async (req, res) => {
   } catch (error) { res.status(500).json({ message: 'Could not preview deal number' }); }
 });
 app.get('/api/transactions/:id', requireAuth, async (req, res) => {
-  try { let query = Transaction.findOne(ownerFilter(req, req.params.id)); if (req.user.role !== 'admin') query = query.select('-receipts -invoices -rentalStatement'); const record = await query.populate('createdBy assignedAgent', 'name email role').lean(); if (!record) return res.status(404).json({ message: 'Transaction not found' }); res.json(record); }
+  try { let query = Transaction.findOne(ownerFilter(req, req.params.id)); if (req.user.role !== 'admin') query = query.select('-receipts -invoices -rentalStatement'); const record = await query.populate('createdBy assignedAgent', 'name email role').lean(); if (!record) return res.status(404).json({ message: 'Transaction not found' }); res.json(forViewer(req, record)); }
   catch (error) { const status = error.name === 'CastError' ? 404 : 500; res.status(status).json({ message: status === 404 ? 'Transaction not found' : 'Could not load transaction' }); }
 });
 app.post('/api/transactions', requireAuth, async (req, res) => {
@@ -383,7 +397,7 @@ app.put('/api/transactions/:id', requireAuth, async (req, res) => {
       updates.sellerLastName = lastName;
     }
     const record = await Transaction.findOneAndUpdate(ownerFilter(req, req.params.id), { $set: updates }, { new: true, runValidators: true });
-    if (!record) return res.status(404).json({ message: 'Transaction not found' }); await writeAudit(req, 'transaction.updated', { transaction: record._id }); res.json(record);
+    if (!record) return res.status(404).json({ message: 'Transaction not found' }); await writeAudit(req, 'transaction.updated', { transaction: record._id }); res.json(forViewer(req, record));
   } catch (error) { res.status(500).json({ message: 'Could not update transaction', error: error.message }); }
 });
 app.delete('/api/transactions/:id', requireAuth, async (req, res) => {
@@ -461,17 +475,22 @@ for (const section of ['contacts', 'commission', 'receipts', 'invoices', 'rental
         if (combined) updateData.seller = combined;
       }
       const record = await Transaction.findOneAndUpdate(ownerFilter(req, req.params.id), { $set: updateData }, { new: true, runValidators: true });
-      if (!record) return res.status(404).json({ message: 'Transaction not found' }); await writeAudit(req, `${section}.updated`, { transaction: record._id }); res.json(record);
+      if (!record) return res.status(404).json({ message: 'Transaction not found' }); await writeAudit(req, `${section}.updated`, { transaction: record._id }); res.json(forViewer(req, record));
     } catch (error) { res.status(500).json({ message: `Could not save ${section}`, error: error.message }); }
   });
 }
 
 app.put('/api/transactions/:id/checklist', requireAuth, async (req, res) => {
   try {
-    const checklist = Array.isArray(req.body.checklist) ? req.body.checklist : [];
+    let checklist = Array.isArray(req.body.checklist) ? req.body.checklist : [];
     const record = await Transaction.findOne(ownerFilter(req, req.params.id)).populate('assignedAgent createdBy', 'name email role');
     if (!record) return res.status(404).json({ message: 'Transaction not found' });
     const previous = new Map((record.checklist || []).map(item => [String(item.id), item]));
+    if (req.user.role !== 'admin') {
+      // Agents cannot change admin-only rows: drop anything they sent for them and keep the saved admin rows as they are.
+      const keptAdminRows = (record.checklist || []).filter(item => isAdminOnlyChecklistItem(item?.id));
+      checklist = [...checklist.filter(item => !isAdminOnlyChecklistItem(item?.id)), ...keptAdminRows];
+    }
     const changes = checklist.map(item => ({ documentation: item.documentation, from: previous.get(String(item.id))?.status || 'Not set', to: item.status, comments: String(item.comments || '').trim() })).filter(change => change.from !== change.to);
     record.checklist = checklist; record.markModified('checklist'); await record.save();
     await writeAudit(req, 'checklist.updated', { transaction: record._id, targetUser: record.assignedAgent?._id || record.createdBy?._id, data: { changes } });
@@ -479,13 +498,15 @@ app.put('/api/transactions/:id/checklist', requireAuth, async (req, res) => {
       const agent = record.assignedAgent || record.createdBy;
       if (agent?.email) {
         try {
-          const email = checklistChangesEmail({ agentName: agent.name, transaction: record, changes });
+          const agentChanges = checklist.map(item => ({ id: item.id, documentation: item.documentation, from: previous.get(String(item.id))?.status || 'Not set', to: item.status, comments: String(item.comments || '').trim() })).filter(change => change.from !== change.to && !isAdminOnlyChecklistItem(change.id)).map(({ id, ...change }) => change);
+          if (!agentChanges.length) throw Object.assign(new Error('skip'), { skipEmail: true });
+          const email = checklistChangesEmail({ agentName: agent.name, transaction: record, changes: agentChanges });
           const sent = await sendEmail({ to: agent.email, ...email });
           await writeAudit(req, sent.skipped ? 'email.skipped' : 'email.sent', { transaction: record._id, targetUser: agent._id, data: { type: 'checklist-change', reason: sent.reason } });
-        } catch (error) { await writeAudit(req, 'email.failed', { transaction: record._id, targetUser: agent._id, data: { type: 'checklist-change', error: error.message } }); }
+        } catch (error) { if (!error.skipEmail) await writeAudit(req, 'email.failed', { transaction: record._id, targetUser: agent._id, data: { type: 'checklist-change', error: error.message } }); }
       }
     }
-    res.json(record);
+    res.json(forViewer(req, record));
   } catch (error) { res.status(500).json({ message: 'Could not save checklist', error: error.message }); }
 });
 
@@ -502,6 +523,7 @@ const driveClient = () => {
 };
 
 app.post('/api/transactions/:id/checklist/:itemId/upload-session', requireAuth, async (req, res) => {
+  if (blockAdminOnlyItem(req, res)) return;
   try {
     const { name, size, mimeType } = req.body || {};
     if (!name) return res.status(400).json({ message: 'File name is required' });
@@ -553,6 +575,7 @@ app.post('/api/transactions/:id/checklist/:itemId/upload-session', requireAuth, 
 });
 
 app.post('/api/transactions/:id/checklist/:itemId/upload', requireAuth, upload.single('file'), async (req, res) => {
+  if (blockAdminOnlyItem(req, res)) return;
   if (!req.file) return res.status(400).json({ message: 'Please select a file' });
   try {
     const transaction = await Transaction.findOne(ownerFilter(req, req.params.id)).lean();
@@ -567,6 +590,7 @@ app.post('/api/transactions/:id/checklist/:itemId/upload', requireAuth, upload.s
 });
 
 app.get('/api/transactions/:id/checklist/:itemId/document', requireAuth, async (req, res) => {
+  if (blockAdminOnlyItem(req, res)) return;
   try {
     const transaction = await Transaction.findOne(ownerFilter(req, req.params.id)).lean();
     if (!transaction) return res.status(404).json({ message: 'Transaction not found' });
@@ -604,6 +628,7 @@ app.get('/api/transactions/:id/checklist/:itemId/document', requireAuth, async (
 });
 
 app.get('/api/transactions/:id/checklist/:itemId/document/:fileId', requireAuth, async (req, res) => {
+  if (blockAdminOnlyItem(req, res)) return;
   try {
     const transaction = await Transaction.findOne(ownerFilter(req, req.params.id)).lean();
     if (!transaction) return res.status(404).json({ message: 'Transaction not found' });
@@ -668,7 +693,7 @@ app.get(['/api/cron/checklist-reminders', '/api/cron/checklist-reminders/edt', '
     for (const transaction of transactions) {
       const agent = transaction.assignedAgent || transaction.createdBy;
       if (!agent?.email || !agent.isActive || agent.role === 'admin') continue;
-      const pending = (transaction.checklist || []).filter(item => ['Required', 'Incomplete'].includes(item.status));
+      const pending = (transaction.checklist || []).filter(item => ['Required', 'Incomplete'].includes(item.status) && !isAdminOnlyChecklistItem(item?.id));
       const group = grouped.get(String(agent._id)) || { agent, items: [] };
       group.items.push(...pending.map(item => ({ transactionId: transaction._id, address: transaction.address, documentation: item.documentation, status: item.status, comments: String(item.comments || '').trim() })));
       grouped.set(String(agent._id), group);

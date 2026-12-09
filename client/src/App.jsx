@@ -869,11 +869,18 @@ function CommissionForm({ transaction, onUpdated, user, readOnly = false }) {
   const [form, setForm] = useState(() => {
     const savedCommission = transaction.commission || {};
     const savedSplits = Array.isArray(savedCommission.splits) ? savedCommission.splits : [];
-    const coAgents = String(transaction.coBuyerAgent || '').split(',').map(s => s.trim()).filter(Boolean);
+    const namesOf = value => String(value || '').split(',').map(s => s.trim()).filter(Boolean);
+    const partyNames = (list, joined) => Array.isArray(list) && list.length ? list.map(name => String(name || '').trim()).filter(Boolean) : namesOf(joined);
+    const coAgents = namesOf(transaction.coBuyerAgent);
     const representation = transaction.dealRepresentation;
+    const showBuyerSide = !representation || representation === 'Selling Side' || representation === 'Both Side';
+    const showSellerSide = representation === 'Listing Side' || representation === 'Both Side';
+    // Selling Side: all buyers + co agent(s)
+    // Listing Side: all sellers + co agent(s)
+    // Both Side: all buyers + all sellers + co agent(s)
     const agentNames = Array.from(new Set([
-      ...(!representation || representation === 'Selling Side' || representation === 'Both Side' ? [transaction.buyerAgent || transaction.agent] : []),
-      ...(representation === 'Listing Side' || representation === 'Both Side' ? [transaction.sellerAgent] : []),
+      ...(showBuyerSide ? partyNames(transaction.buyerNames, transaction.buyer) : []),
+      ...(showSellerSide ? partyNames(transaction.sellerNames, transaction.seller) : []),
       ...coAgents
     ].filter(Boolean)));
     const splits = agentNames.map(name => {
@@ -980,8 +987,10 @@ const checklistDocuments = [
   ['Other', 'If Applicable'], ['Confirmation of Closing', 'Required'], ['MLS Printout', 'If Applicable'],
   ['Signed Trades (Admin Use Only)', 'Required'], ['Mutual Release', 'If Applicable'], ['Registrant Disclosure', 'If Applicable'],
   ['RECO', 'Required'], ['Listing Agreement', 'Required'], ['MLS Data', 'Required'], ['RECO', 'Required'],
-  ['Other', 'If Applicable']
+  ['Other', 'If Applicable'], ['Office Document', 'If Applicable'], ['Trade Sheet', 'If Applicable'], ['Other', 'If Applicable']
 ];
+// Rows 21-23 (Office Document, Trade Sheet, Other) are for administrators only; agents never see them.
+const adminOnlyChecklistIds = new Set([21, 22, 23]);
 const defaultChecklist = () => checklistDocuments.map(([documentation, status], index) => ({ id: index + 1, documentation, status, comments: '', attachment: '' }));
 const documentDate = value => value ? new Date(value).toLocaleDateString('en-CA', { year: 'numeric', month: 'short', day: 'numeric' }) : 'Previous upload';
 const checklistWithDefaults = checklist => {
@@ -1095,14 +1104,15 @@ function ChecklistForm({ transaction, onUpdated, user, readOnly = false }) {
       setMessage('Checklist saved successfully.');
     } catch (error) { setMessage(error.message); } finally { setSaving(false); }
   };
-  const visibleRows = filter === 'All Statuses' ? rows : rows.filter(row => row.status === filter);
+  const allowedRows = user.role === 'admin' ? rows : rows.filter(row => !adminOnlyChecklistIds.has(Number(row.id)));
+  const visibleRows = filter === 'All Statuses' ? allowedRows : allowedRows.filter(row => row.status === filter);
   return <div className="checklist-form">
     <div className="checklist-heading"><div><span className="eyebrow">{readOnly ? 'Compliance Documents (View Only)' : 'Compliance Documents'}</span><h2>Sales/Buyer Documentation</h2></div><select value={filter} onChange={e => setFilter(e.target.value)}><option>All Statuses</option><option>Incomplete</option><option>Completed</option><option>Required</option><option>If Applicable</option></select></div>
     <div className="checklist-table-wrap"><table className="checklist-table"><thead><tr><th>#</th><th>Documentation</th><th>Status</th><th>Docs</th><th>Comments</th><th>Attachment</th></tr></thead><tbody>
       {visibleRows.map(row => <Fragment key={row.id}>
         {row.documentation === 'Listing Agreement' && <tr className="checklist-section-row"><td colSpan="6">Listing Document Name</td></tr>}
         <tr>
-          <td>{row.id}.</td><td><strong>{row.documentation}</strong></td>
+          <td>{row.id}.</td><td><strong>{row.documentation}</strong>{adminOnlyChecklistIds.has(Number(row.id)) && <small className="admin-only-tag"> (Admin Use Only)</small>}</td>
           <td><select className={`status-select status-${row.status.toLowerCase().replace(' ', '-')}`} value={row.status} disabled={readOnly} onChange={e => update(row.id, 'status', e.target.value)}><option>Incomplete</option><option>Completed</option><option>Required</option><option>If Applicable</option></select></td>
           <td>{row.driveFileId ? <span className="document-count">📎 {(row.documents || []).length || 1}</span> : <span className={row.attachment ? 'doc-attached' : 'doc-empty'} title={row.attachment || 'No document'}>{row.attachment ? '📎' : '—'}</span>}</td>
           <td><textarea value={row.comments} disabled={readOnly} readOnly={readOnly} onChange={e => update(row.id, 'comments', e.target.value)} placeholder={readOnly ? '—' : 'Add comments'} /></td>
@@ -2214,28 +2224,32 @@ function InvoicesTab({ transaction, onUpdated, user, onPreview, onPrint, readOnl
   );
 }
 
+const vendorSubTotal = data => Math.round((Number(data.salePrice) || 0) * (Number(data.commissionRate) || 0)) / 100;
+const vendorHst = data => Math.round(vendorSubTotal(data) * 13) / 100;
+
 function RentalStatementDocument({ data }) {
-  const commission = Number(data.commission) || 0;
-  const hst = Number(data.hst) || 0;
-  const total = commission + hst;
-  return <div className="rental-paper"><h1>AMMAX REALTY INC.</h1><h2>VENDOR STATEMENT</h2><div className="rental-document-fields"><p><b>Date:</b> {data.date}</p><p><b>To:</b> {data.landlord}</p><p><b>C/o:</b> {data.careOf}</p><p><b>Re:</b> {data.landlord} Lease to {data.tenant}</p><p><b>Address:</b> {data.address}</p><p><b>File:</b> {data.fileNumber}</p><p><b>Closing Date:</b> {data.closingDate}</p></div><p>Please note the closing date for this deal is {data.closingDate}. On closing the balance is due to {data.landlord}.</p><div className="rental-document-totals"><p><span>Received Deposit of:</span><b>{formatCAD(data.deposit)}</b></p><p><span>Commission one month:</span><b>{formatCAD(commission)}</b></p><p><span>H.S.T Receivable:</span><b>{formatCAD(hst)}</b></p><p><span>Total Commission:</span><b>{formatCAD(total)}</b></p><p><span>Balance due to Landlord:</span><b>{formatCAD((Number(data.deposit) || 0) - total)}</b></p></div><p>If you have any questions regarding this matter, please do not hesitate to call our office.</p><p>Sincerely,<br/>AMMAX REALTY INC BROKERAGE</p><footer>416-939-9378 &nbsp; | &nbsp; 416-822-2842 &nbsp; | &nbsp; www.ammax.ca &nbsp; | &nbsp; info@ammax.ca<br/>3001 MARKHAM RD UNIT#20, TORONTO ON M1X 1L6<br/>Better Future Starts Here!<br/>E. &amp; O.E.</footer></div>;
+  const hst = vendorHst(data);
+  const total = vendorSubTotal(data) + hst;
+  return <div className="rental-paper"><h1>AMMAX REALTY INC.</h1><h2>VENDOR STATEMENT</h2><div className="rental-document-fields"><p><b>Date:</b> {data.date}</p><p><b>To:</b> {data.landlord}</p><p><b>C/o:</b> {data.careOf}</p><p><b>Re:</b> {data.landlord} Lease to {data.tenant}</p><p><b>Address:</b> {data.address}</p><p><b>File:</b> {data.fileNumber}</p><p><b>Closing Date:</b> {data.closingDate}</p></div><p>Please note the closing date for this deal is {data.closingDate}. On closing the balance is due to {data.landlord}.</p><div className="rental-document-totals"><p><span>Received Deposit of:</span><b>{formatCAD(data.deposit)}</b></p><p><span>Sale Price:</span><b>{formatCAD(data.salePrice)}</b></p><p><span>Commission Rate:</span><b>{data.commissionRate !== undefined && data.commissionRate !== '' ? `${data.commissionRate}%` : '—'}</b></p><p><span>Sub Total:</span><b>{formatCAD(vendorSubTotal(data))}</b></p><p><span>H.S.T Receivable:</span><b>{formatCAD(hst)}</b></p><p><span>Total Commission:</span><b>{formatCAD(total)}</b></p><p><span>Balance due to Landlord:</span><b>{formatCAD((Number(data.deposit) || 0) - total)}</b></p></div><p>If you have any questions regarding this matter, please do not hesitate to call our office.</p><p>Sincerely,<br/>AMMAX REALTY INC BROKERAGE</p><footer>416-939-9378 &nbsp; | &nbsp; 416-822-2842 &nbsp; | &nbsp; www.ammax.ca &nbsp; | &nbsp; info@ammax.ca<br/>3001 MARKHAM RD UNIT#20, TORONTO ON M1X 1L6<br/>Better Future Starts Here!<br/>E. &amp; O.E.</footer></div>;
 }
 
 function RentalStatementForm({ transaction, onUpdated, readOnly, onPreview, onPrint }) {
-  const [form, setForm] = useState(() => ({ date: new Date().toLocaleDateString('en-CA'), landlord: transaction.seller || '', tenant: transaction.buyer || '', careOf: transaction.address || '', address: transaction.address || '', fileNumber: transaction.dealNumber || '', closingDate: transaction.closeOfDeal || '', deposit: transaction.commission?.depositAmount ?? '', commission: transaction.commission?.officeGrossCommission ?? '', hst: '', ...(transaction.rentalStatement || {}) }));
+  const [form, setForm] = useState(() => ({ date: new Date().toLocaleDateString('en-CA'), landlord: transaction.seller || '', tenant: transaction.buyer || '', careOf: transaction.address || '', address: transaction.address || '', fileNumber: transaction.dealNumber || '', closingDate: transaction.closeOfDeal || '', deposit: transaction.commission?.depositAmount ?? '', salePrice: transaction.salePrice ?? '', commissionRate: '', commission: transaction.commission?.officeGrossCommission ?? '', hst: '', ...(transaction.rentalStatement || {}) }));
   const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
   const update = event => setForm(current => ({ ...current, [event.target.name]: event.target.value }));
-  const total = (Number(form.commission) || 0) + (Number(form.hst) || 0);
+  const subTotal = vendorSubTotal(form);
+  const hst = vendorHst(form);
+  const total = subTotal + hst;
   const save = async event => {
     event.preventDefault(); setSaving(true); setMessage('');
     try {
-      const response = await fetch(`/api/transactions/${transaction._id}/rentalStatement`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rentalStatement: form }) });
+      const response = await fetch(`/api/transactions/${transaction._id}/rentalStatement`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rentalStatement: { ...form, subTotal, hst } }) });
       const result = await readApiResponse(response); if (!response.ok) throw new Error(result.message || 'Could not save statement');
       onUpdated(result); setMessage('Statement saved successfully.');
     } catch (error) { setMessage(error.message); } finally { setSaving(false); }
   };
-  return <form className="transaction-edit-form" onSubmit={save}><div className="section-heading"><span className="eyebrow">Vendor Statement</span><h2>Vendor Balance Statement</h2></div><div className="transaction-form-grid">{[['date','Date','date'],['landlord','Landlord / Vendor','text'],['careOf','C/o','text'],['tenant','Tenant','text'],['address','Property Address','text'],['fileNumber','File Number','text'],['closingDate','Closing Date','date'],['deposit','Received Deposit','number'],['commission','Commission One Month','number'],['hst','HST Receivable','number']].map(([name,label,type]) => <label key={name}><span>{label}</span><input name={name} type={type} step={type === 'number' ? '0.01' : undefined} value={form[name]} onChange={update} readOnly={readOnly}/></label>)}<label><span>Total Commission</span><input readOnly value={formatCAD(total)}/></label><label><span>Balance Due to Landlord</span><input readOnly value={formatCAD((Number(form.deposit) || 0) - total)}/></label></div><div className="contact-actions">{message && <p role="status">{message}</p>}<button type="button" className="secondary" onClick={() => onPreview(form)}>Preview</button><button type="button" className="secondary" onClick={() => onPrint(form)}>Print</button>{!readOnly && <button className="primary" disabled={saving}>{saving ? 'Saving…' : 'Save Statement'}</button>}</div></form>;
+  return <form className="transaction-edit-form" onSubmit={save}><div className="section-heading"><span className="eyebrow">Vendor Statement</span><h2>Vendor Balance Statement</h2></div><div className="transaction-form-grid">{[['date','Date','date'],['landlord','Landlord / Vendor','text'],['careOf','C/o','text'],['tenant','Tenant','text'],['address','Property Address','text'],['fileNumber','File Number','text'],['closingDate','Closing Date','date'],['deposit','Received Deposit','number'],['salePrice','Sale Price','number'],['commissionRate','Commission Rate (%)','number']].map(([name,label,type]) => <label key={name}><span>{label}</span><input name={name} type={type} step={type === 'number' ? '0.01' : undefined} value={form[name]} onChange={update} readOnly={readOnly}/></label>)}<label><span>Sub Total</span><input readOnly value={formatCAD(subTotal)}/></label><label><span>HST Receivable (13%)</span><input readOnly value={formatCAD(hst)}/></label><label><span>Total Commission</span><input readOnly value={formatCAD(total)}/></label><label><span>Balance Due to Landlord</span><input readOnly value={formatCAD((Number(form.deposit) || 0) - total)}/></label></div><div className="contact-actions">{message && <p role="status">{message}</p>}<button type="button" className="secondary" onClick={() => onPreview({ ...form, subTotal, hst })}>Preview</button><button type="button" className="secondary" onClick={() => onPrint({ ...form, subTotal, hst })}>Print</button>{!readOnly && <button className="primary" disabled={saving}>{saving ? 'Saving…' : 'Save Statement'}</button>}</div></form>;
 }
 
 function TransactionDetail({ user, onLogout }) {
