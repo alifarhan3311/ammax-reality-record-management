@@ -104,7 +104,7 @@ function Header({ dark, toggleTheme, user, onLogout }) {
         <img className="logo-image" src="https://ammax.ca/logo.png" alt="AMMAX" />
         <span>AMMAX REALTY INC<span className="gold">.</span></span>
       </Link>
-      <div className="header-actions">{user?.role === 'admin' && <nav className="admin-nav"><Link to="/admin/users"><Users size={14}/> Agents</Link><Link to="/admin/logs"><Activity size={14}/> Logs</Link></nav>}{user && <div className="user-chip"><span className="user-avatar">{user.role === 'admin' ? <ShieldCheck size={16} /> : <UserRound size={16} />}</span><span><strong>{user.name}</strong><small>{user.role}</small></span></div>}
+      <div className="header-actions">{user?.role === 'admin' && <nav className="admin-nav" aria-label="Admin"><Link to="/admin/users" title="Agents" aria-label="Agents"><Users size={14}/><span>Agents</span></Link><Link to="/admin/logs" title="Logs" aria-label="Logs"><Activity size={14}/><span>Logs</span></Link></nav>}{user && <div className="user-chip"><span className="user-avatar">{user.role === 'admin' ? <ShieldCheck size={16} /> : <UserRound size={16} />}</span><span><strong>{user.name}</strong><small>{user.role}</small></span></div>}
         <button className="theme-button" onClick={toggleTheme} aria-label="Toggle theme">{dark ? <Sun size={17} /> : <Moon size={17} />}</button>
         {user && <button className="logout-button" onClick={onLogout}><LogOut size={15} /> Logout</button>}
       </div>
