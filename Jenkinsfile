@@ -12,6 +12,7 @@ pipeline {
         buildDiscarder(logRotator(numToKeepStr: '10'))
         timestamps()
     }
+    
 
     stages {
         stage('Checkout') {
