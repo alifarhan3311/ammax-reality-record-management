@@ -57,7 +57,7 @@ pipeline {
         stage('Update Deployment Repo') {
             steps {
                 withCredentials([usernamePassword(
-                    credentialsId: 'github-credentials',
+                    credentialsId: 'github-creds',
                     usernameVariable: 'GIT_USER',
                     passwordVariable: 'GIT_PASS'
                 )]) {
