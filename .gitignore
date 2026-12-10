@@ -50,3 +50,8 @@ uploads/
 tmp/
 temp/
 
+# Kubernetes local secret overrides
+k8s/*.local.yaml
+k8s/secret.local.yaml
+
+
