@@ -991,6 +991,9 @@ const checklistDocuments = [
 ];
 // Rows 21-23 (Office Document, Trade Sheet, Other) are for administrators only; agents never see them.
 const adminOnlyChecklistIds = new Set([21, 22, 23]);
+// Rows 13 (Signed Trades) and 21 (Office Document) are retired: they stay in saved data so row ids keep matching, but are never shown.
+const hiddenChecklistIds = new Set([13, 21]);
+const checklistDisplayNumber = id => Number(id) - [...hiddenChecklistIds].filter(hiddenId => hiddenId < Number(id)).length;
 const defaultChecklist = () => checklistDocuments.map(([documentation, status], index) => ({ id: index + 1, documentation, status, comments: '', attachment: '' }));
 const documentDate = value => value ? new Date(value).toLocaleDateString('en-CA', { year: 'numeric', month: 'short', day: 'numeric' }) : 'Previous upload';
 const checklistWithDefaults = checklist => {
@@ -1104,15 +1107,17 @@ function ChecklistForm({ transaction, onUpdated, user, readOnly = false }) {
       setMessage('Checklist saved successfully.');
     } catch (error) { setMessage(error.message); } finally { setSaving(false); }
   };
-  const allowedRows = user.role === 'admin' ? rows : rows.filter(row => !adminOnlyChecklistIds.has(Number(row.id)));
+  const shownRows = rows.filter(row => !hiddenChecklistIds.has(Number(row.id)));
+  const allowedRows = user.role === 'admin' ? shownRows : shownRows.filter(row => !adminOnlyChecklistIds.has(Number(row.id)));
   const visibleRows = filter === 'All Statuses' ? allowedRows : allowedRows.filter(row => row.status === filter);
   return <div className="checklist-form">
     <div className="checklist-heading"><div><span className="eyebrow">{readOnly ? 'Compliance Documents (View Only)' : 'Compliance Documents'}</span><h2>Sales/Buyer Documentation</h2></div><select value={filter} onChange={e => setFilter(e.target.value)}><option>All Statuses</option><option>Incomplete</option><option>Completed</option><option>Required</option><option>If Applicable</option></select></div>
     <div className="checklist-table-wrap"><table className="checklist-table"><thead><tr><th>#</th><th>Documentation</th><th>Status</th><th>Docs</th><th>Comments</th><th>Attachment</th></tr></thead><tbody>
-      {visibleRows.map(row => <Fragment key={row.id}>
+      {visibleRows.map((row, rowIndex) => <Fragment key={row.id}>
         {row.documentation === 'Listing Agreement' && <tr className="checklist-section-row"><td colSpan="6">Listing Document Name</td></tr>}
+        {adminOnlyChecklistIds.has(Number(row.id)) && !adminOnlyChecklistIds.has(Number(visibleRows[rowIndex - 1]?.id)) && <tr className="checklist-section-row"><td colSpan="6">Office Document <small>(Admin Use Only)</small></td></tr>}
         <tr>
-          <td>{row.id}.</td><td><strong>{row.documentation}</strong>{adminOnlyChecklistIds.has(Number(row.id)) && <small className="admin-only-tag"> (Admin Use Only)</small>}</td>
+          <td>{checklistDisplayNumber(row.id)}.</td><td><strong>{row.documentation}</strong>{adminOnlyChecklistIds.has(Number(row.id)) && <small className="admin-only-tag"> (Admin Use Only)</small>}</td>
           <td><select className={`status-select status-${row.status.toLowerCase().replace(' ', '-')}`} value={row.status} disabled={readOnly} onChange={e => update(row.id, 'status', e.target.value)}><option>Incomplete</option><option>Completed</option><option>Required</option><option>If Applicable</option></select></td>
           <td>{row.driveFileId ? <span className="document-count">📎 {(row.documents || []).length || 1}</span> : <span className={row.attachment ? 'doc-attached' : 'doc-empty'} title={row.attachment || 'No document'}>{row.attachment ? '📎' : '—'}</span>}</td>
           <td><textarea value={row.comments} disabled={readOnly} readOnly={readOnly} onChange={e => update(row.id, 'comments', e.target.value)} placeholder={readOnly ? '—' : 'Add comments'} /></td>
