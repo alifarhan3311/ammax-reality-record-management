@@ -1,0 +1,36 @@
+# Git and VCS
+.git
+.gitignore
+
+# Dependencies
+node_modules
+**/node_modules
+
+# Build outputs
+dist
+**/dist
+.vite
+**/.vite
+.vercel
+
+# Environment and secrets
+.env
+.env.*
+*.pem
+*.key
+*service-account*.json
+credentials*.json
+
+# Kubernetes manifests and docs
+k8s
+README.md
+vercel.json
+
+# Logs and temp
+*.log
+logs
+uploads
+tmp
+temp
+.DS_Store
+Thumbs.db

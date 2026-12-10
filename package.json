@@ -8,6 +8,7 @@
     "dev": "npm run dev --prefix server",
     "build": "npm run build --prefix client",
     "vercel-build": "npm run build --prefix client",
-    "start": "npm start --prefix server"
+    "start": "npm start --prefix server",
+    "seed": "node seed/seed.js"
   }
 }
